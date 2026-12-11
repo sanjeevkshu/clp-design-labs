@@ -44,15 +44,32 @@ jobs:
           node-version: 22
 
       # GitHub Actions does not allow referencing the `secrets` context inside a step `if:` expression.
-      # Detect auth mode safely via step `env:` and pass a boolean output instead.
+      # Detect, sanitize, and validate auth inputs safely via step `env:` before calling Google Auth.
       - name: Detect authentication mode
         id: auth_mode
         env:
           WIF_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           SA_EMAIL: ${{ secrets.GCP_SERVICE_ACCOUNT_EMAIL || vars.GCP_SERVICE_ACCOUNT_EMAIL }}
         run: |
-          if [ -n "$WIF_PROVIDER" ] && [ -n "$SA_EMAIL" ]; then
+          # Trim whitespace, surrounding quotes, and accidental KEY= or //iam.googleapis.com/ prefixes
+          CLEAN_PROVIDER="$(printf '%s' "$WIF_PROVIDER" | tr -d '\r\n' | sed -E 's/^[[:space:]]+|[[:space:]]+$//g; s/^["'\'']+|["'\'']+$//g; s/^GCP_WORKLOAD_IDENTITY_PROVIDER=//; s|^https?://iam\.googleapis\.com/||; s|^//iam\.googleapis\.com/||; s|^/+||')"
+          CLEAN_SA="$(printf '%s' "$SA_EMAIL" | tr -d '\r\n' | sed -E 's/^[[:space:]]+|[[:space:]]+$//g; s/^["'\'']+|["'\'']+$//g; s/^GCP_SERVICE_ACCOUNT_EMAIL=//')"
+
+          if [ -n "$CLEAN_PROVIDER" ] && [ -n "$CLEAN_SA" ]; then
+            if ! printf '%s' "$CLEAN_PROVIDER" | grep -Eq '^projects/[0-9]+/locations/[^/]+/workloadIdentityPools/[^/]+/providers/[^/]+$'; then
+              echo "::error::GCP_WORKLOAD_IDENTITY_PROVIDER has an invalid format. Expected: projects/<NUMERIC_PROJECT_NUMBER>/locations/global/workloadIdentityPools/<POOL_ID>/providers/<PROVIDER_ID> (use numeric project number, not project ID, and do not include //iam.googleapis.com/)."
+              if printf '%s' "$CLEAN_PROVIDER" | grep -Eq '^projects/[^0-9][^/]*/'; then
+                echo "::error::Detected a non-numeric project segment after 'projects/'. Replace the Project ID with your numeric Project Number."
+              elif ! printf '%s' "$CLEAN_PROVIDER" | grep -q '/providers/'; then
+                echo "::error::Missing '/providers/<PROVIDER_ID>' segment in GCP_WORKLOAD_IDENTITY_PROVIDER."
+              fi
+              exit 1
+            fi
+            echo "::add-mask::$CLEAN_PROVIDER"
+            echo "::add-mask::$CLEAN_SA"
             echo "use_wif=true" >> "$GITHUB_OUTPUT"
+            echo "wif_provider=$CLEAN_PROVIDER" >> "$GITHUB_OUTPUT"
+            echo "sa_email=$CLEAN_SA" >> "$GITHUB_OUTPUT"
           else
             echo "use_wif=false" >> "$GITHUB_OUTPUT"
           fi
@@ -62,8 +79,8 @@ jobs:
         if: steps.auth_mode.outputs.use_wif == 'true'
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT_EMAIL || vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+          workload_identity_provider: ${{ steps.auth_mode.outputs.wif_provider }}
+          service_account: ${{ steps.auth_mode.outputs.sa_email }}
           token_format: access_token
           access_token_scopes: 'https://www.googleapis.com/auth/drive.readonly,https://www.googleapis.com/auth/datastore'
 
