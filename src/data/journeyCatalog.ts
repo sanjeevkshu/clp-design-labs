@@ -1,4 +1,10 @@
 import type { MediaCollection, MediaItem } from '../types/media';
+import {
+  isCoverPosterItem,
+  partitionCoverPosters,
+  resolveCoverImage,
+  type CoverScope,
+} from '../lib/coverResolver';
 import { GENERATED_ASSETS } from './curatedShowcase';
 
 export type MediaDomain = 'imagery' | 'storybooks' | 'videos' | 'audios';
@@ -24,6 +30,7 @@ export interface AdvisedCategory {
   curatorialNote: string;
   coverImage: string;
   coverAlt: string;
+  coverSource?: 'poster' | 'hero-banner' | 'random-group' | 'default';
   items: MediaItem[];
 }
 
@@ -108,23 +115,58 @@ export function isExternalArtistItem(item: MediaItem): boolean {
 
 export function getItemsForDomain(domain: MediaDomain, allItems: MediaItem[]): MediaItem[] {
   const cfg = getDomainConfig(domain);
-  return allItems.filter((item) => cfg.mediaTypes.includes(item.mediaType));
+  return allItems.filter(
+    (item) => !isCoverPosterItem(item) && cfg.mediaTypes.includes(item.mediaType)
+  );
 }
 
 /**
  * Generates short, intuitive, synced advised categories for a given medium domain.
+ * Cover images prioritize explicit IA cover posters (`poster` > `hero-banner`),
+ * falling back to a per-session random visual item from that category's group.
  */
 export function getAdvisedCategories(
   domain: MediaDomain,
   allItems: MediaItem[],
-  collections: MediaCollection[]
+  collections: MediaCollection[],
+  options?: {
+    coverPosters?: MediaItem[];
+    sessionSeed?: number;
+  }
 ): AdvisedCategory[] {
   const cfg = getDomainConfig(domain);
-  const domainItems = getItemsForDomain(domain, allItems);
+  const partitioned = partitionCoverPosters(allItems);
+  const effectiveCoverPosters =
+    options?.coverPosters && options.coverPosters.length > 0
+      ? options.coverPosters
+      : partitioned.coverPosters;
+  const sessionSeed = options?.sessionSeed ?? 1;
+
+  const domainItems = getItemsForDomain(domain, partitioned.contentItems);
 
   const originals = domainItems.filter((i) => !isExternalArtistItem(i));
   const externals = domainItems.filter((i) => isExternalArtistItem(i));
   const poetic = domainItems.filter((i) => Boolean(i.poemBody && i.poemBody.trim().length > 0));
+
+  const pickCategoryCover = (categoryId: string, groupItems: MediaItem[], explicitColCover?: string) => {
+    const scope: CoverScope = `category:${domain}/${categoryId}`;
+    const resolved = resolveCoverImage({
+      scope,
+      coverPosters: effectiveCoverPosters,
+      fallbackGroupItems: groupItems,
+      defaultSrc: explicitColCover || cfg.coverImage,
+      defaultAlt: cfg.coverAlt,
+      sessionSeed,
+    });
+    // If no explicit poster exists and a collection specifies a dedicated coverUrl, honor it when group has no visual items
+    if (resolved.source === 'default' && explicitColCover) {
+      return { src: explicitColCover, alt: cfg.coverAlt, source: resolved.source };
+    }
+    return resolved;
+  };
+
+  const origCover = pickCategoryCover('original-creations', originals);
+  const extCover = pickCategoryCover('external-artists', externals);
 
   const categories: AdvisedCategory[] = [
     {
@@ -133,8 +175,9 @@ export function getAdvisedCategories(
       title: 'Originals',
       subtitle: 'Studio Editions',
       curatorialNote: `Signature ${cfg.label.toLowerCase()} authored directly in the studio.`,
-      coverImage: originals[0]?.thumbnailUrl || originals[0]?.mediaUrl || cfg.coverImage,
-      coverAlt: originals[0]?.altText || cfg.coverAlt,
+      coverImage: origCover.src,
+      coverAlt: origCover.alt,
+      coverSource: origCover.source,
       items: originals,
     },
     {
@@ -144,33 +187,38 @@ export function getAdvisedCategories(
       subtitle: 'Collaborations',
       curatorialNote:
         'Selected works contributed by visiting illustrators and guest poets.',
-      coverImage: externals[0]?.thumbnailUrl || externals[0]?.mediaUrl || cfg.coverImage,
-      coverAlt: externals[0]?.altText || cfg.coverAlt,
+      coverImage: extCover.src,
+      coverAlt: extCover.alt,
+      coverSource: extCover.source,
       items: externals,
     },
   ];
 
   if (domain === 'videos') {
     const liveItems = domainItems.filter((i) => i.mediaType === 'livestream');
+    const liveCover = pickCategoryCover('live-salons', liveItems);
     categories.push({
       id: 'live-salons',
       domain,
       title: 'Live Salons',
       subtitle: 'Live Streams',
       curatorialNote: 'Real-time drawing desks, readings, and studio transmissions.',
-      coverImage: liveItems[0]?.thumbnailUrl || cfg.coverImage,
-      coverAlt: liveItems[0]?.altText || cfg.coverAlt,
+      coverImage: liveCover.src,
+      coverAlt: liveCover.alt,
+      coverSource: liveCover.source,
       items: liveItems,
     });
   } else {
+    const poeticCover = pickCategoryCover('poetic-editions', poetic);
     categories.push({
       id: 'poetic-editions',
       domain,
       title: 'Poetic Works',
       subtitle: 'Paired with Verse',
       curatorialNote: 'Pieces paired with original stanzas and margin reflections.',
-      coverImage: poetic[0]?.thumbnailUrl || poetic[0]?.mediaUrl || cfg.coverImage,
-      coverAlt: poetic[0]?.altText || cfg.coverAlt,
+      coverImage: poeticCover.src,
+      coverAlt: poeticCover.alt,
+      coverSource: poeticCover.source,
       items: poetic,
     });
   }
@@ -178,27 +226,32 @@ export function getAdvisedCategories(
   for (const col of collections) {
     const colItems = domainItems.filter((i) => i.collectionId === col.id);
     if (colItems.length > 0) {
+      const colCatId = `collection:${col.id}`;
+      const colCover = pickCategoryCover(colCatId, colItems, col.coverUrl);
       categories.push({
-        id: `collection:${col.id}`,
+        id: colCatId,
         domain,
         title: col.title,
         subtitle: col.sourceType === 'google_drive' ? 'Drive Album' : 'Series',
         curatorialNote: col.description || 'Curated series within the studio archive.',
-        coverImage: col.coverUrl || colItems[0]?.thumbnailUrl || colItems[0]?.mediaUrl || cfg.coverImage,
-        coverAlt: colItems[0]?.altText || cfg.coverAlt,
+        coverImage: colCover.src,
+        coverAlt: colCover.alt,
+        coverSource: colCover.source,
         items: colItems,
       });
     }
   }
 
+  const allCover = pickCategoryCover('all-works', domainItems);
   categories.push({
     id: 'all-works',
     domain,
     title: cfg.allLabel,
     subtitle: 'Full Archive',
     curatorialNote: `Every published piece across ${cfg.label.toLowerCase()} in one gallery.`,
-    coverImage: domainItems[0]?.thumbnailUrl || domainItems[0]?.mediaUrl || cfg.coverImage,
-    coverAlt: domainItems[0]?.altText || cfg.coverAlt,
+    coverImage: allCover.src,
+    coverAlt: allCover.alt,
+    coverSource: allCover.source,
     items: domainItems,
   });
 

@@ -50,6 +50,8 @@ export interface ParsedSidecarMetadata {
   poemBody?: string;
   altText?: string;
   origin?: 'original' | 'external-artist';
+  role?: 'artefact' | 'cover-poster';
+  coverScope?: string;
   mediumLabel?: string;
   dimensionsOrDuration?: string;
   yearCreated?: string;
@@ -461,6 +463,20 @@ export function parseClpMarkdownSidecar(rawMarkdown: string): ParsedSidecarMetad
             result.origin = 'original';
           }
           break;
+        case 'role':
+        case 'assetrole':
+        case 'asset_role':
+          if (val.toLowerCase().includes('cover') || val.toLowerCase().includes('poster')) {
+            result.role = 'cover-poster';
+          } else {
+            result.role = 'artefact';
+          }
+          break;
+        case 'coverscope':
+        case 'cover_scope':
+        case 'scope':
+          result.coverScope = val;
+          break;
         case 'medium':
         case 'mediumlabel':
         case 'medium_label':
@@ -542,8 +558,17 @@ export function buildDriveMediaUrls(file: DriveMediaFile): {
   thumbnailUrl: string;
   previewUrl: string;
 } {
+  // Append deterministic version token from modifiedTime so in-place Drive file updates bust browser cache
+  let versionSuffix = '';
+  if (file.modifiedTime) {
+    const parsedMs = Date.parse(file.modifiedTime);
+    if (!Number.isNaN(parsedMs)) {
+      versionSuffix = `&v=${Math.floor(parsedMs / 1000)}`;
+    }
+  }
+
   // Durable Google Drive thumbnail endpoint (works cleanly when folder is shared "Anyone with the link")
-  const durableImageUrl = `https://drive.google.com/thumbnail?id=${file.id}&sz=w1600`;
+  const durableImageUrl = `https://drive.google.com/thumbnail?id=${encodeURIComponent(file.id)}&sz=w1600${versionSuffix}`;
   const previewUrl = file.thumbnailLink
     ? file.thumbnailLink.replace(/=s\d+$/, '=s600')
     : durableImageUrl;
@@ -556,7 +581,7 @@ export function buildDriveMediaUrls(file: DriveMediaFile): {
     };
   }
   return {
-    mediaUrl: `https://drive.google.com/file/d/${file.id}/preview`,
+    mediaUrl: `https://drive.google.com/file/d/${encodeURIComponent(file.id)}/preview`,
     thumbnailUrl: durableImageUrl,
     previewUrl,
   };

@@ -32,12 +32,12 @@
    - Full-bleed category cards (`TransparentOverlayCard.tsx`, `interactive` motion + `--clp-splash` sheen).
    - Displays artwork count, medium tags, and poetic/live badges.
 4. **Artefact Detail Stage (`ArtefactDetailView.tsx`):**
-   - Previous / Next sibling navigation within the active category.
-   - **Image Stage:** `ProtectedMediaFrame` (`reveal` motion) with optional studio watermark.
-   - **Storybook Reader:** Interactive multi-plate viewer (up to 24 plates) displaying plate image, caption, and paired stanza with keyboard/button page controls.
-   - **Video / Live Stage:** Privacy-enhanced responsive embed (`youtube-nocookie.com`, Vimeo `dnt=1`, Google Drive `/preview`, or direct HTML5 `<video>`).
-   - **Audio Stage + Persistent Mini Player (`MiniAudioPlayer.tsx` & `AudioContext.tsx`):** Plays spoken-word audio continuously while the visitor navigates across pages.
-   - **Poetic Verse Drawer:** Unlocks automatically whenever `item.poemBody` is non-empty; renders `poemTitle` and `poemBody` in Fraunces `.clp-quote` alongside `artistNotes`, `mediumLabel`, `dimensionsOrDuration`, `yearCreated`, and `rightsNotice`.
+   - **Full-Viewport Display:** Opens unobstructed edge-to-edge (`h-[calc(100dvh-58px)] sm:h-[calc(100dvh-64px)]`) with floating translucent top context bar (Back, Breadcrumb, Fit/Fill & Zoom toggles) and flush-bottom horizontal overlay dock.
+   - **Overlay Prev / Next Controls:** Floating circular translucent navigation icons (`ChevronLeft` / `ChevronRight`) pinned to left/right viewport edges above the artefact, paired with `ArrowLeft`/`ArrowRight` keyboard and horizontal touch-swipe navigation.
+   - **Slide-Out Info Overlays (Poetic Verse, Process & Notes, Accession, Digital Rights):**
+     - **Desktop / Large Displays (`(hover: hover) and (pointer: fine)` + `>=1024px`):** Appear as right-side slide-out frosted glass overlays on mouse over of horizontal dock buttons, pause while the pointer reads inside the overlay, and auto-close after timeout (`3.5s` on pointer leave / `7.5s` idle) unless explicitly closed (`×`, `Escape`, canvas click, or re-clicking active button).
+     - **Tablet & Mobile Touch Viewports:** Open on tap as a slide-up frosted glass bottom sheet with grab handle, swipe-down dismissal, tap-outside backdrop scrim, inline quick-switch tabs, and explicit close control (no unexpected hover auto-close).
+   - **Media Stages:** Image (`ProtectedMediaFrame` + Fit/Fill/Zoom), Storybook multi-plate reader (up to 24 plates), Video/Live responsive embeds (`youtube-nocookie.com`, Vimeo `dnt=1`, Drive `/preview`, HTML5), and Audio player synced with persistent `MiniAudioPlayer`.
 
 ---
 

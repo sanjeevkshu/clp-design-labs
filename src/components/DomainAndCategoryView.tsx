@@ -22,6 +22,7 @@ import {
   type AdvisedCategory,
   type MediaDomain,
 } from '../data/journeyCatalog';
+import { resolveCoverImage } from '../lib/coverResolver';
 import type { MediaCollection, MediaItem, StudioSettings } from '../types/media';
 import { ProtectedMediaFrame } from './ProtectedMediaFrame';
 import { TransparentOverlayCard } from './TransparentOverlayCard';
@@ -32,6 +33,8 @@ interface DomainAndCategoryViewProps {
   domain: MediaDomain;
   categoryId?: string;
   allItems: MediaItem[];
+  coverPosters?: MediaItem[];
+  coverSessionSeed?: number;
   collections: MediaCollection[];
   studioSettings: StudioSettings;
   footer?: React.ReactNode;
@@ -75,6 +78,8 @@ export function DomainAndCategoryView({
   domain,
   categoryId,
   allItems,
+  coverPosters = [],
+  coverSessionSeed = 1,
   collections,
   studioSettings,
   footer,
@@ -97,8 +102,12 @@ export function DomainAndCategoryView({
   const domainCfg = getDomainConfig(domain);
   const domainItems = useMemo(() => getItemsForDomain(domain, allItems), [domain, allItems]);
   const categories = useMemo(
-    () => getAdvisedCategories(domain, allItems, collections),
-    [domain, allItems, collections]
+    () =>
+      getAdvisedCategories(domain, allItems, collections, {
+        coverPosters,
+        sessionSeed: coverSessionSeed,
+      }),
+    [domain, allItems, collections, coverPosters, coverSessionSeed]
   );
 
   const activeCategory: AdvisedCategory = useMemo(() => {
@@ -221,7 +230,14 @@ export function DomainAndCategoryView({
   // LEVEL 2A: DOMAIN LANDING — FULL-VIEWPORT SNAP-PAUSE CATEGORY UNFOLD
   // =========================================================================
   if (mode === 'domain') {
-    const domainCoverImg = domainItems[0]?.thumbnailUrl || domainItems[0]?.mediaUrl || domainCfg.coverImage;
+    const domainCover = resolveCoverImage({
+      scope: `domain:${domain}`,
+      coverPosters,
+      fallbackGroupItems: domainItems,
+      defaultSrc: domainCfg.coverImage,
+      defaultAlt: domainCfg.coverAlt,
+      sessionSeed: coverSessionSeed,
+    });
 
     return (
       <div
@@ -306,8 +322,8 @@ export function DomainAndCategoryView({
           >
             <div className="absolute inset-0 overflow-hidden">
               <ProtectedMediaFrame
-                src={domainCoverImg}
-                alt={domainCfg.coverAlt}
+                src={domainCover.src}
+                alt={domainCover.alt}
                 title={domainCfg.label}
                 watermarkLabel={studioSettings.watermarkLabel}
                 watermarkEnabled={true}

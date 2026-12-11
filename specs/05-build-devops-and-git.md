@@ -16,6 +16,7 @@
 | `npm install` | Install exact dependencies from `package.json` |
 | `npm run dev` | Start Vite dev server on `http://localhost:3000` (`--host=0.0.0.0`) |
 | `npm run lint` | Run TypeScript strict compiler check (`tsc --noEmit`) |
+| `npm run test:regression` | Run full Vitest regression & integration test suite (`.agents/skills/regression-integration-test/SKILL.md`) |
 | `npm run build` | Compile production static bundle into `dist/` |
 | `npm run preview` | Locally serve the compiled `dist/` bundle |
 | `npm run clean` | Remove build artifacts (`dist`, `server.js`) |
@@ -58,12 +59,20 @@ git push -u origin main
 - `feat/<topic>` / `fix/<topic>` — implementation PRs referencing the governing `SPEC-0X` section.
 
 ### Automated CI Pipeline (`.github/workflows/ci.yml`)
-A ready-to-run GitHub Actions workflow is included at `.github/workflows/ci.yml`. On every push or pull request to `main`, it:
+A ready-to-run GitHub Actions workflow is included at `.github/workflows/ci.yml`. On every push, pull request to `main`, or manual `workflow_dispatch`, it:
 1. Checks out the repository
-2. Sets up Node.js 22 with npm caching
-3. Installs dependencies (`npm ci` with fallback to `npm install`)
-4. Runs `npm run lint` (`tsc --noEmit`)
-5. Runs `npm run build` (`vite build`)
+2. Sets up Node.js 22
+3. Installs dependencies (`npm ci --no-audit --no-fund` with fallback to `npm install --no-audit --no-fund`, with `esbuild@^0.28.2` aligned to Vite 8's optional peer range)
+4. Runs `npm run lint` (`tsc --noEmit` with `resolveJsonModule` and `node` types enabled)
+5. Runs `npm run test:regression` (Vitest design-system, Drive/catalog, cover-poster IA, scheduled-sync, and detail-view suites)
+6. Runs `npm run build` (`vite build` using ESM-native `fileURLToPath` in `vite.config.ts`)
+
+### Scheduled Google Drive Sync Pipeline (`.github/workflows/drive-sync.yml`)
+Runs every **2 hours (`17 */2 * * *`)** plus manual `workflow_dispatch` directly on GitHub Actions using zero npm install overhead (`npx --yes tsx@4 scripts/sync-drive-to-firestore.ts`):
+- **Required GitHub Repository Secrets** (*Settings → Secrets and variables → Actions → Secrets*):
+  1. `GOOGLE_SERVICE_ACCOUNT_JSON` — JSON key (raw or base64) for a GCP Service Account granted **Cloud Datastore User** on your Firebase project and **Viewer** access to your shared `clp-design-lab` Google Drive folder.
+  2. `GOOGLE_DRIVE_ROOT_FOLDER_ID` — Folder ID or full share URL of your root `clp-design-lab` Google Drive folder.
+- **Optional GitHub Repository Variables** (*Variables* tab, auto-read from `firebase-applet-config.json` by default): `FIREBASE_PROJECT_ID`, `FIREBASE_DATABASE_ID`.
 
 ---
 

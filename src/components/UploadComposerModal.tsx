@@ -13,6 +13,16 @@ import {
 } from '../types/media';
 import { reviseMediaItem, submitMediaItem } from '../lib/mediaService';
 import { normalizeDriveMediaUrl } from '../lib/drive';
+import {
+  buildCoverPosterTags,
+  COVER_POSTER_TAG,
+  COVER_PRIORITY_TAG_PREFIX,
+  COVER_SCOPE_OPTIONS,
+  COVER_SCOPE_TAG_PREFIX,
+  getCoverPosterMeta,
+  isCoverPosterItem,
+  type CoverScope,
+} from '../lib/coverResolver';
 
 interface UploadComposerModalProps {
   open: boolean;
@@ -45,6 +55,8 @@ export function UploadComposerModal({
   const [dimensionsOrDuration, setDimensionsOrDuration] = useState('');
   const [yearCreated, setYearCreated] = useState(new Date().getFullYear().toString());
   const [tagsText, setTagsText] = useState('');
+  const [assetRole, setAssetRole] = useState<'artefact' | 'cover-poster'>('artefact');
+  const [coverScope, setCoverScope] = useState<CoverScope>('home');
   const [creatorOrigin, setCreatorOrigin] = useState<'original-creation' | 'external-artist'>(
     'original-creation'
   );
@@ -73,12 +85,22 @@ export function UploadComposerModal({
       setDimensionsOrDuration(editingItem.dimensionsOrDuration || '');
       setYearCreated(editingItem.yearCreated || new Date().getFullYear().toString());
       const existingTags = editingItem.tags || [];
+      const itemIsCover = isCoverPosterItem(editingItem);
+      setAssetRole(itemIsCover ? 'cover-poster' : 'artefact');
+      setCoverScope(getCoverPosterMeta(editingItem).scope || 'home');
       setCreatorOrigin(
         existingTags.includes('external-artist') ? 'external-artist' : 'original-creation'
       );
       setTagsText(
         existingTags
-          .filter((t) => t !== 'original-creation' && t !== 'external-artist')
+          .filter(
+            (t) =>
+              t !== 'original-creation' &&
+              t !== 'external-artist' &&
+              t !== COVER_POSTER_TAG &&
+              !t.startsWith(COVER_SCOPE_TAG_PREFIX) &&
+              !t.startsWith(COVER_PRIORITY_TAG_PREFIX)
+          )
           .join(', ')
       );
       setRightsNotice(editingItem.rightsNotice || RIGHTS_PRESETS[0]);
@@ -99,6 +121,8 @@ export function UploadComposerModal({
       setMediumLabel('');
       setDimensionsOrDuration('');
       setYearCreated(new Date().getFullYear().toString());
+      setAssetRole('artefact');
+      setCoverScope('home');
       setCreatorOrigin(isCurator ? 'original-creation' : 'external-artist');
       setTagsText('');
       setRightsNotice(RIGHTS_PRESETS[0]);
@@ -176,35 +200,48 @@ export function UploadComposerModal({
       const customTags = tagsText
         .split(',')
         .map((t) => t.trim())
-        .filter((t) => t && t !== 'original-creation' && t !== 'external-artist');
-      const tags = [creatorOrigin, ...customTags].slice(0, FIELD_LIMITS.tagsMax);
+        .filter(
+          (t) =>
+            t &&
+            t !== 'original-creation' &&
+            t !== 'external-artist' &&
+            t !== COVER_POSTER_TAG &&
+            !t.startsWith(COVER_SCOPE_TAG_PREFIX) &&
+            !t.startsWith(COVER_PRIORITY_TAG_PREFIX)
+        );
+      const effectiveMediaType: MediaType = assetRole === 'cover-poster' ? 'image' : mediaType;
+      const tags =
+        assetRole === 'cover-poster'
+          ? buildCoverPosterTags(coverScope, 'poster', customTags).slice(0, FIELD_LIMITS.tagsMax)
+          : [creatorOrigin, ...customTags].slice(0, FIELD_LIMITS.tagsMax);
 
-      const resolvedMediaUrl = normalizeDriveMediaUrl(cleanUrl, mediaType);
+      const resolvedMediaUrl = normalizeDriveMediaUrl(cleanUrl, effectiveMediaType);
       const resolvedThumbnailUrl = thumbnailUrl.trim()
         ? normalizeDriveMediaUrl(thumbnailUrl.trim(), 'image')
-        : mediaType === 'image'
+        : effectiveMediaType === 'image'
           ? resolvedMediaUrl
           : '';
 
       const input = {
         title: cleanTitle,
-        mediaType,
+        mediaType: effectiveMediaType,
         mediaUrl: resolvedMediaUrl,
         thumbnailUrl: resolvedThumbnailUrl,
         embedProvider: inferEmbedProvider(cleanUrl),
         altText: cleanAlt,
-        collectionId,
+        collectionId: assetRole === 'cover-poster' ? '' : collectionId,
         poemTitle,
         poemBody,
         artistNotes,
-        storybookPages: mediaType === 'storybook' ? storybookPages : [],
-        mediumLabel,
+        storybookPages: effectiveMediaType === 'storybook' ? storybookPages : [],
+        mediumLabel:
+          mediumLabel || (assetRole === 'cover-poster' ? 'Platform Cover Poster' : ''),
         dimensionsOrDuration,
         yearCreated,
         tags,
         rightsNotice,
         watermarkEnabled,
-        isLiveNow: mediaType === 'livestream' ? isLiveNow : false,
+        isLiveNow: effectiveMediaType === 'livestream' ? isLiveNow : false,
         publishImmediately,
       };
 
@@ -310,75 +347,164 @@ export function UploadComposerModal({
             </div>
           )}
 
-          {/* Medium Selector */}
+          {/* Asset Role: Content Artefact vs Platform Cover Poster */}
           <div>
             <span className="block text-xs font-semibold mb-2" style={{ color: 'var(--text-muted)' }}>
-              Medium Format
-            </span>
-            <div className="flex flex-wrap gap-2">
-              {MEDIA_TYPES.map((type) => {
-                const active = mediaType === type;
-                return (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => setMediaType(type)}
-                    aria-pressed={active}
-                    className="min-h-[40px] px-3.5 text-xs font-medium border cursor-pointer transition-colors whitespace-nowrap"
-                    style={{
-                      backgroundColor: active ? 'var(--accent)' : 'var(--bg-surface)',
-                      color: active ? 'var(--accent-contrast)' : 'var(--text-primary)',
-                      borderColor: active ? 'var(--accent)' : 'var(--border-hairline)',
-                      borderRadius: 'var(--radius-control)',
-                    }}
-                  >
-                    {MEDIA_TYPE_LABELS[type]}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Creator Provenance / Advised Category Routing */}
-          <div>
-            <span className="block text-xs font-semibold mb-2" style={{ color: 'var(--text-muted)' }}>
-              Provenance Category
+              Asset Role
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setCreatorOrigin('original-creation')}
-                aria-pressed={creatorOrigin === 'original-creation'}
+                onClick={() => setAssetRole('artefact')}
+                aria-pressed={assetRole === 'artefact'}
                 className="min-h-[42px] px-3.5 text-xs font-medium border text-left cursor-pointer transition-colors"
                 style={{
                   backgroundColor:
-                    creatorOrigin === 'original-creation' ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                    assetRole === 'artefact' ? 'var(--accent-soft)' : 'var(--bg-surface)',
                   borderColor:
-                    creatorOrigin === 'original-creation' ? 'var(--accent)' : 'var(--border-hairline)',
+                    assetRole === 'artefact' ? 'var(--accent)' : 'var(--border-hairline)',
                   color: 'var(--text-primary)',
                   borderRadius: 'var(--radius-control)',
                 }}
               >
-                Original Studio Creation
+                Exhibition Artefact (Appears in Galleries)
               </button>
               <button
                 type="button"
-                onClick={() => setCreatorOrigin('external-artist')}
-                aria-pressed={creatorOrigin === 'external-artist'}
+                onClick={() => {
+                  setAssetRole('cover-poster');
+                  setMediaType('image');
+                }}
+                aria-pressed={assetRole === 'cover-poster'}
                 className="min-h-[42px] px-3.5 text-xs font-medium border text-left cursor-pointer transition-colors"
                 style={{
                   backgroundColor:
-                    creatorOrigin === 'external-artist' ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                    assetRole === 'cover-poster' ? 'var(--accent-soft)' : 'var(--bg-surface)',
                   borderColor:
-                    creatorOrigin === 'external-artist' ? 'var(--accent)' : 'var(--border-hairline)',
+                    assetRole === 'cover-poster' ? 'var(--accent)' : 'var(--border-hairline)',
                   color: 'var(--text-primary)',
                   borderRadius: 'var(--radius-control)',
                 }}
               >
-                External / Guest Artist Collaboration
+                Page Cover Poster (Home / Domain / Category Hero)
               </button>
             </div>
           </div>
+
+          {assetRole === 'cover-poster' ? (
+            <div
+              className="p-4 border space-y-2"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--accent)',
+                borderRadius: 'var(--radius-card)',
+              }}
+            >
+              <label
+                htmlFor="cover-scope-select"
+                className="block text-xs font-semibold"
+                style={{ color: 'var(--clp-ink)' }}
+              >
+                Cover Poster Target Scope
+              </label>
+              <select
+                id="cover-scope-select"
+                value={coverScope}
+                onChange={(e) => setCoverScope(e.target.value as CoverScope)}
+                className="w-full min-h-[44px] px-3 text-sm border"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-hairline)',
+                  borderRadius: 'var(--radius-control)',
+                }}
+              >
+                {COVER_SCOPE_OPTIONS.map((opt) => (
+                  <option key={opt.scope} value={opt.scope}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--clp-muted)' }}>
+                Kept strictly separate from gallery artefacts. Overrides random group fallback for this scope (equivalent to placing{' '}
+                <code className="clp-mono !text-[11px]">
+                  {COVER_SCOPE_OPTIONS.find((o) => o.scope === coverScope)?.drivePathHint || 'clp-design-lab/poster.webp'}
+                </code>{' '}
+                in Google Drive).
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Medium Selector */}
+              <div>
+                <span className="block text-xs font-semibold mb-2" style={{ color: 'var(--text-muted)' }}>
+                  Medium Format
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {MEDIA_TYPES.map((type) => {
+                    const active = mediaType === type;
+                    return (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => setMediaType(type)}
+                        aria-pressed={active}
+                        className="min-h-[40px] px-3.5 text-xs font-medium border cursor-pointer transition-colors whitespace-nowrap"
+                        style={{
+                          backgroundColor: active ? 'var(--accent)' : 'var(--bg-surface)',
+                          color: active ? 'var(--accent-contrast)' : 'var(--text-primary)',
+                          borderColor: active ? 'var(--accent)' : 'var(--border-hairline)',
+                          borderRadius: 'var(--radius-control)',
+                        }}
+                      >
+                        {MEDIA_TYPE_LABELS[type]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Creator Provenance / Advised Category Routing */}
+              <div>
+                <span className="block text-xs font-semibold mb-2" style={{ color: 'var(--text-muted)' }}>
+                  Provenance Category
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCreatorOrigin('original-creation')}
+                    aria-pressed={creatorOrigin === 'original-creation'}
+                    className="min-h-[42px] px-3.5 text-xs font-medium border text-left cursor-pointer transition-colors"
+                    style={{
+                      backgroundColor:
+                        creatorOrigin === 'original-creation' ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                      borderColor:
+                        creatorOrigin === 'original-creation' ? 'var(--accent)' : 'var(--border-hairline)',
+                      color: 'var(--text-primary)',
+                      borderRadius: 'var(--radius-control)',
+                    }}
+                  >
+                    Original Studio Creation
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCreatorOrigin('external-artist')}
+                    aria-pressed={creatorOrigin === 'external-artist'}
+                    className="min-h-[42px] px-3.5 text-xs font-medium border text-left cursor-pointer transition-colors"
+                    style={{
+                      backgroundColor:
+                        creatorOrigin === 'external-artist' ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                      borderColor:
+                        creatorOrigin === 'external-artist' ? 'var(--accent)' : 'var(--border-hairline)',
+                      color: 'var(--text-primary)',
+                      borderRadius: 'var(--radius-control)',
+                    }}
+                  >
+                    External / Guest Artist Collaboration
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
 
           {/* Core Identity & External Media URL */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

@@ -15,9 +15,9 @@ All non-trivial changes **must** follow this sequence:
    - `src/types/media.ts` (`FIELD_LIMITS` & TypeScript interfaces)
    - `firebase-blueprint.json`
    - `firestore.rules`
-4. **Verify Before Handover:** Run `npm run lint` (`tsc --noEmit`) and `npm run build` (`vite build`) after every change.
+4. **Verify Before Handover:** Follow [`.agents/skills/regression-integration-test/SKILL.md`](./.agents/skills/regression-integration-test/SKILL.md) and run `npm run lint`, `npm run test:regression`, and `npm run build` after every feature build.
 
-## 3. Specification Index
+## 3. Specification & Skill Index
 | Document | Scope |
 | :--- | :--- |
 | [`specs/README.md`](./specs/README.md) | Spec registry, governance, and cross-platform AI handoff protocol |
@@ -26,6 +26,7 @@ All non-trivial changes **must** follow this sequence:
 | [`specs/03-functional-spec.md`](./specs/03-functional-spec.md) | User journeys, 4 domains, moderation workflow, accessibility & acceptance criteria |
 | [`specs/04-integrations-and-content.md`](./specs/04-integrations-and-content.md) | Firebase, Google Drive folder + `.md` sidecar pipeline, external embeds & storage evolution |
 | [`specs/05-build-devops-and-git.md`](./specs/05-build-devops-and-git.md) | Local dev, production build, GitHub persistence, CI/CD, and Firebase rules deployment |
+| [`.agents/skills/regression-integration-test/SKILL.md`](./.agents/skills/regression-integration-test/SKILL.md) | Mandatory regression & integration test skill executed on every feature build |
 
 ## 4. Non-Negotiable Invariants (DO NOT BREAK)
 1. **Brand Mark:** Never alter `src/components/ClpLogo.tsx` unless explicitly instructed by the user.
@@ -50,6 +51,7 @@ All non-trivial changes **must** follow this sequence:
 npm install          # Install dependencies
 npm run dev          # Local dev server on port 3000
 npm run lint         # Strict TypeScript type-check (tsc --noEmit)
+npm run test:regression # Run full Vitest regression & integration test suite
 npm run build        # Production Vite bundle into dist/
 npm run preview      # Preview production build locally
 ```

@@ -11,10 +11,12 @@ import {
 import { motion } from 'motion/react';
 import {
   DOMAIN_CONFIGS,
+  getDomainForMediaType,
   getItemsForDomain,
   type MediaDomain,
 } from '../data/journeyCatalog';
 import { GENERATED_ASSETS } from '../data/curatedShowcase';
+import { resolveCoverImage } from '../lib/coverResolver';
 import type { MediaCollection, MediaItem, StudioSettings } from '../types/media';
 import { ProtectedMediaFrame } from './ProtectedMediaFrame';
 import { useTheme } from '../context/ThemeContext';
@@ -22,6 +24,8 @@ import { BRAND_NAME, BRAND_TAGLINE } from './BrandLogo';
 
 interface HomePortalFlowProps {
   items: MediaItem[];
+  coverPosters?: MediaItem[];
+  coverSessionSeed?: number;
   collections: MediaCollection[];
   studioSettings: StudioSettings;
   isSignedIn: boolean;
@@ -62,12 +66,13 @@ function getDomainIcon(domain: MediaDomain): React.ReactNode {
 /**
  * Level 1 — Full-Viewport Snap-Pause Home Journey:
  * Each section occupies the full viewport with an unobstructed background artwork.
- * Its bottom overlay spans 100% screen width, flush to the bottom edge,
- * 90% transparent (10% theme-tinted see-through), zero outline, displaying strictly
- * Icon, Title, and Description — dynamically styled by the active theme's design language.
+ * Cover images prioritize dedicated IA cover posters (`poster` > `hero-banner`)
+ * and fall back to a per-session random work from that respective group.
  */
 export function HomePortalFlow({
   items,
+  coverPosters = [],
+  coverSessionSeed = 1,
   studioSettings,
   scrollToTopSignal = 0,
   footer,
@@ -83,34 +88,64 @@ export function HomePortalFlow({
   const [activeSlide, setActiveSlide] = useState(0);
   const [isFooterVisible, setIsFooterVisible] = useState(false);
 
-  const leadWork = items[0];
+  const homeCover = resolveCoverImage({
+    scope: 'home',
+    coverPosters,
+    fallbackGroupItems: items,
+    defaultSrc: GENERATED_ASSETS.heroMural,
+    defaultAlt: 'CLP Design Labs featured archival illustration',
+    sessionSeed: coverSessionSeed,
+  });
+
+  const homeLeadWork = homeCover.source === 'random-group' ? homeCover.item : undefined;
+
+  const collaborateCover = resolveCoverImage({
+    scope: 'collaborate',
+    coverPosters,
+    fallbackGroupItems: [],
+    defaultSrc: GENERATED_ASSETS.videoStudio,
+    defaultAlt:
+      'Sunlit artist studio table with pigments, brass fountain pens, and open linen sketchbook',
+    sessionSeed: coverSessionSeed,
+  });
 
   const slides: HomeSlide[] = [
     {
       id: 'home-opening',
       title: BRAND_NAME,
       description: `${BRAND_TAGLINE} Original illustrations, illustrated story books, studio films, and spoken verse.`,
-      coverImage: leadWork?.thumbnailUrl || leadWork?.mediaUrl || GENERATED_ASSETS.heroMural,
-      coverAlt: leadWork?.altText || 'CLP Design Labs featured archival illustration',
+      coverImage: homeCover.src,
+      coverAlt: homeCover.alt,
       icon: <Compass className="w-5 h-5" aria-hidden="true" />,
-      actionLabel: leadWork ? `Inspect ${leadWork.title}` : 'Open Imagery',
+      actionLabel: homeLeadWork ? `Inspect ${homeLeadWork.title}` : 'Open Imagery',
       onPrimaryAction: () =>
-        leadWork
-          ? onEnterDetail('imagery', 'original-creations', leadWork.id)
+        homeLeadWork
+          ? onEnterDetail(
+              getDomainForMediaType(homeLeadWork.mediaType),
+              'all-works',
+              homeLeadWork.id
+            )
           : onEnterDomain('imagery'),
       nextLabel: 'Imagery',
     },
     ...DOMAIN_CONFIGS.map((domain, idx) => {
       const domainItems = getItemsForDomain(domain.id, items);
-      const spotlight = domainItems[0];
+      const domainCover = resolveCoverImage({
+        scope: `domain:${domain.id}`,
+        coverPosters,
+        fallbackGroupItems: domainItems,
+        defaultSrc: domain.coverImage,
+        defaultAlt: domain.coverAlt,
+        sessionSeed: coverSessionSeed,
+      });
       const nextDomain = DOMAIN_CONFIGS[idx + 1];
 
       return {
         id: `portal-${domain.id}`,
         title: domain.label,
         description: domain.headline,
-        coverImage: spotlight?.thumbnailUrl || spotlight?.mediaUrl || domain.coverImage,
-        coverAlt: spotlight?.altText || domain.coverAlt,
+        coverImage: domainCover.src,
+        coverAlt: domainCover.alt,
         icon: getDomainIcon(domain.id),
         actionLabel: `Open ${domain.label}`,
         onPrimaryAction: () => onEnterDomain(domain.id),
@@ -121,8 +156,8 @@ export function HomePortalFlow({
       id: 'portal-collaborate',
       title: 'Collaborate',
       description: 'Contribute artwork, sync Google Drive albums, attach poetry, or review submissions.',
-      coverImage: GENERATED_ASSETS.videoStudio,
-      coverAlt: 'Sunlit artist studio table with pigments, brass fountain pens, and open linen sketchbook',
+      coverImage: collaborateCover.src,
+      coverAlt: collaborateCover.alt,
       icon: <PenTool className="w-5 h-5" aria-hidden="true" />,
       actionLabel: 'Open Collaborate Studio',
       onPrimaryAction: onEnterCollaborate,

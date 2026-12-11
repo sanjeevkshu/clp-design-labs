@@ -357,6 +357,59 @@ export async function submitMediaItem(
   }
 }
 
+/**
+ * Deterministic upsert for Google Drive synced media items (`drive_<fileId>`).
+ * Updates existing records cleanly when curators run on-demand sync (avoiding duplicates
+ * with the scheduled GitHub Actions sync workflow), and falls back to create for new items.
+ */
+export async function upsertDriveMediaItem(
+  docId: string,
+  input: MediaSubmissionInput,
+  user: User,
+  isCurator: boolean
+): Promise<{ id: string; action: 'created' | 'updated' }> {
+  const safeId = docId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  const path = `media_items/${safeId}`;
+  const ref = doc(db, 'media_items', safeId);
+  const status: ModerationStatus = isCurator && input.publishImmediately ? 'approved' : 'pending';
+
+  try {
+    let exists = false;
+    try {
+      const snap = await getDoc(ref);
+      exists = snap.exists();
+    } catch {
+      // Non-curators may not have read access to another author's doc; fall through to create a new submission
+      exists = false;
+    }
+
+    if (exists && isCurator) {
+      const updatePayload = buildValidatedPayload(
+        input,
+        user.uid,
+        user.displayName || user.email?.split('@')[0] || 'Contributor',
+        status,
+        false
+      );
+      await updateDoc(ref, updatePayload);
+      return { id: safeId, action: 'updated' };
+    }
+
+    const targetId = exists ? makeDocId('work') : safeId;
+    const createPayload = buildValidatedPayload(
+      input,
+      user.uid,
+      user.displayName || user.email?.split('@')[0] || 'Contributor',
+      status,
+      true
+    );
+    await setDoc(doc(db, 'media_items', targetId), createPayload);
+    return { id: targetId, action: 'created' };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 export async function reviseMediaItem(
   id: string,
   input: MediaSubmissionInput,

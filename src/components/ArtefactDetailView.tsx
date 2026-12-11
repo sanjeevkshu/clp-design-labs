@@ -7,6 +7,8 @@ import {
   Copy,
   Feather,
   Info,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   Shield,
@@ -33,7 +35,12 @@ import { ClpMotionImage } from './ClpMotionImage';
 import { useTheme } from '../context/ThemeContext';
 import { useAudioPlayer } from '../context/AudioContext';
 
-type InfoOverlayCategory = 'poetry' | 'process' | 'accession' | 'rights' | null;
+export type InfoOverlayCategory = 'poetry' | 'process' | 'accession' | 'rights' | null;
+
+/** Auto-close duration (ms) after pointer leaves hover trigger / slide-out overlay on desktop */
+export const OVERLAY_AUTO_CLOSE_MS = 3500;
+/** Idle auto-close duration (ms) if hovered on trigger without moving into panel */
+export const OVERLAY_IDLE_CLOSE_MS = 7500;
 
 interface ArtefactDetailViewProps {
   item: MediaItem;
@@ -56,11 +63,24 @@ function formatTime(sec: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
+function detectFineHoverPointer(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return true;
+  }
+  const hasHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const isLargeViewport = window.matchMedia('(min-width: 1024px)').matches;
+  return hasHover && isLargeViewport;
+}
+
 /**
  * Level 3 Deepest Leaf: Full-Viewport Creative Artefact Experience
- * Opens immediately with a 100dvh canvas of the artefact and offers
- * categorical transparent frosted roll-in info boxes (Poetry, Process,
- * Accession, Digital Rights) that glide cleanly over the artwork.
+ * - Full-viewport edge-to-edge artefact canvas (100dvh minus header)
+ * - Floating translucent overlay Prev/Next navigation icons
+ * - Desktop (hover-capable): Poetic Verse, Process & Notes, Accession, Digital Rights
+ *   appear as slide-out overlays on mouse over and auto-close after timeout unless closed
+ *   explicitly (pausing cleanly while the pointer is reading inside the overlay)
+ * - Tablet & Mobile: Responsive slide-up frosted glass sheet with grab handle, swipe-down
+ *   dismissal, inline category tabs, and tap-outside backdrop scrim.
  */
 export function ArtefactDetailView({
   item,
@@ -78,13 +98,20 @@ export function ArtefactDetailView({
   const { largePoetryText, reducedMotion } = useTheme();
   const audio = useAudioPlayer();
 
-  const [activeInfoBox, setActiveInfoBox] = useState<InfoOverlayCategory>(
-    item.poemBody ? 'poetry' : 'accession'
-  );
+  // Start unobstructed so the full-viewport artefact commands 100% presence on entry
+  const [activeInfoBox, setActiveInfoBox] = useState<InfoOverlayCategory>(null);
+  const [isAutoClosing, setIsAutoClosing] = useState(false);
+  const [isHoverCapable, setIsHoverCapable] = useState<boolean>(() => detectFineHoverPointer());
   const [pageIndex, setPageIndex] = useState(0);
   const [isZoomed, setIsZoomed] = useState(false);
+  const [fitMode, setFitMode] = useState<'cover' | 'contain'>('cover');
 
   const touchStartX = useRef<number | null>(null);
+  const sheetTouchStartY = useRef<number | null>(null);
+  const autoCloseTimerRef = useRef<number | null>(null);
+  const pointerInPanelRef = useRef(false);
+  const pointerInDockRef = useRef(false);
+
   const domainCfg = getDomainConfig(domain);
 
   const activeIdx = Math.max(
@@ -94,11 +121,66 @@ export function ArtefactDetailView({
   const pages = item.storybookPages && item.storybookPages.length > 0 ? item.storybookPages : null;
   const currentPage = pages ? pages[Math.min(pageIndex, pages.length - 1)] : null;
 
+  const clearAutoCloseTimer = useCallback(() => {
+    if (autoCloseTimerRef.current !== null) {
+      window.clearTimeout(autoCloseTimerRef.current);
+      autoCloseTimerRef.current = null;
+    }
+    setIsAutoClosing(false);
+  }, []);
+
+  const scheduleAutoClose = useCallback(
+    (delayMs: number) => {
+      clearAutoCloseTimer();
+      setIsAutoClosing(true);
+      autoCloseTimerRef.current = window.setTimeout(() => {
+        autoCloseTimerRef.current = null;
+        setIsAutoClosing(false);
+        setActiveInfoBox(null);
+      }, delayMs);
+    },
+    [clearAutoCloseTimer]
+  );
+
+  const closeOverlayExplicit = useCallback(() => {
+    clearAutoCloseTimer();
+    pointerInPanelRef.current = false;
+    setActiveInfoBox(null);
+  }, [clearAutoCloseTimer]);
+
+  // Listen for viewport / pointer capability changes (desktop vs tablet/mobile)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const hoverMq = window.matchMedia('(hover: hover) and (pointer: fine)');
+    const widthMq = window.matchMedia('(min-width: 1024px)');
+    const syncPointerMode = () => setIsHoverCapable(hoverMq.matches && widthMq.matches);
+    syncPointerMode();
+    hoverMq.addEventListener?.('change', syncPointerMode);
+    widthMq.addEventListener?.('change', syncPointerMode);
+    return () => {
+      hoverMq.removeEventListener?.('change', syncPointerMode);
+      widthMq.removeEventListener?.('change', syncPointerMode);
+    };
+  }, []);
+
+  // Cleanup timers on unmount
+  useEffect(() => {
+    return () => {
+      if (autoCloseTimerRef.current !== null) {
+        window.clearTimeout(autoCloseTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Reset stage state cleanly when switching artefacts
   useEffect(() => {
     setPageIndex(0);
     setIsZoomed(false);
+    setFitMode('cover');
+    clearAutoCloseTimer();
+    setActiveInfoBox(null);
     window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
-  }, [item.id, reducedMotion]);
+  }, [item.id, reducedMotion, clearAutoCloseTimer]);
 
   const handleNext = useCallback(() => {
     if (pages && pageIndex < pages.length - 1) {
@@ -126,7 +208,7 @@ export function ArtefactDetailView({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (activeInfoBox) {
-          setActiveInfoBox(null);
+          closeOverlayExplicit();
         } else {
           onBackToCategory();
         }
@@ -135,6 +217,7 @@ export function ArtefactDetailView({
       } else if (e.key === 'ArrowLeft') {
         handlePrev();
       } else if (e.key.toLowerCase() === 'p') {
+        clearAutoCloseTimer();
         setActiveInfoBox((prev) => (prev === 'poetry' ? null : 'poetry'));
       } else if (e.key.toLowerCase() === 'z' && item.mediaType === 'image') {
         setIsZoomed((z) => !z);
@@ -142,7 +225,15 @@ export function ArtefactDetailView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeInfoBox, handleNext, handlePrev, item.mediaType, onBackToCategory]);
+  }, [
+    activeInfoBox,
+    clearAutoCloseTimer,
+    closeOverlayExplicit,
+    handleNext,
+    handlePrev,
+    item.mediaType,
+    onBackToCategory,
+  ]);
 
   const collectionTitle =
     collections.find((c) => c.id === item.collectionId)?.title || 'Selected Archive';
@@ -153,8 +244,49 @@ export function ArtefactDetailView({
       : null;
   const isCurrentAudioActive = audio.activeTrack?.id === item.id;
 
-  const toggleCategoryBox = (cat: Exclude<InfoOverlayCategory, null>) => {
-    setActiveInfoBox((prev) => (prev === cat ? null : cat));
+  // Desktop hover handlers (mouse over opens slide-out + idle auto-close; leaving starts short auto-close)
+  const handleTabMouseEnter = (cat: Exclude<InfoOverlayCategory, null>) => {
+    if (!isHoverCapable) return;
+    pointerInDockRef.current = true;
+    setActiveInfoBox(cat);
+    scheduleAutoClose(OVERLAY_IDLE_CLOSE_MS);
+  };
+
+  const handleDockMouseLeave = () => {
+    if (!isHoverCapable) return;
+    pointerInDockRef.current = false;
+    if (!pointerInPanelRef.current && activeInfoBox) {
+      scheduleAutoClose(OVERLAY_AUTO_CLOSE_MS);
+    }
+  };
+
+  const handlePanelMouseEnter = () => {
+    if (!isHoverCapable) return;
+    pointerInDockRef.current = false;
+    pointerInPanelRef.current = true;
+    clearAutoCloseTimer();
+  };
+
+  const handlePanelMouseLeave = () => {
+    if (!isHoverCapable) return;
+    pointerInPanelRef.current = false;
+    if (!pointerInDockRef.current) {
+      scheduleAutoClose(OVERLAY_AUTO_CLOSE_MS);
+    }
+  };
+
+  // Click / Tap toggles explicitly (on touch devices, stays open until explicitly closed or swiped down)
+  const handleTabClick = (cat: Exclude<InfoOverlayCategory, null>) => {
+    if (activeInfoBox === cat) {
+      closeOverlayExplicit();
+      return;
+    }
+    setActiveInfoBox(cat);
+    if (isHoverCapable) {
+      scheduleAutoClose(OVERLAY_IDLE_CLOSE_MS);
+    } else {
+      clearAutoCloseTimer();
+    }
   };
 
   const handleCopyCitation = async () => {
@@ -167,11 +299,13 @@ export function ArtefactDetailView({
     }
   };
 
-  const handleTouchStart = (e: React.TouchEvent) => {
+  // Horizontal swipe on stage for Prev / Next artefact
+  const handleStageTouchStart = (e: React.TouchEvent) => {
+    if (activeInfoBox) return;
     touchStartX.current = e.touches[0].clientX;
   };
 
-  const handleTouchEnd = (e: React.TouchEvent) => {
+  const handleStageTouchEnd = (e: React.TouchEvent) => {
     if (touchStartX.current === null) return;
     const delta = e.changedTouches[0].clientX - touchStartX.current;
     touchStartX.current = null;
@@ -180,30 +314,53 @@ export function ArtefactDetailView({
     else handlePrev();
   };
 
-  const infoTabs: { id: Exclude<InfoOverlayCategory, null>; label: string; icon: React.ReactNode }[] = [
-    { id: 'poetry', label: 'Poetic Verse', icon: <Feather className="w-3.5 h-3.5" aria-hidden="true" /> },
-    { id: 'process', label: 'Process & Notes', icon: <BookOpen className="w-3.5 h-3.5" aria-hidden="true" /> },
-    { id: 'accession', label: 'Accession', icon: <Info className="w-3.5 h-3.5" aria-hidden="true" /> },
-    { id: 'rights', label: 'Digital Rights', icon: <Shield className="w-3.5 h-3.5" aria-hidden="true" /> },
+  // Vertical swipe-down on mobile/tablet bottom sheet to dismiss explicitly
+  const handleSheetTouchStart = (e: React.TouchEvent) => {
+    sheetTouchStartY.current = e.touches[0].clientY;
+  };
+
+  const handleSheetTouchEnd = (e: React.TouchEvent) => {
+    if (sheetTouchStartY.current === null) return;
+    const deltaY = e.changedTouches[0].clientY - sheetTouchStartY.current;
+    sheetTouchStartY.current = null;
+    if (deltaY > 55) {
+      closeOverlayExplicit();
+    }
+  };
+
+  const infoTabs: { id: Exclude<InfoOverlayCategory, null>; label: string; shortLabel: string; icon: React.ReactNode }[] = [
+    { id: 'poetry', label: 'Poetic Verse', shortLabel: 'Verse', icon: <Feather className="w-3.5 h-3.5" aria-hidden="true" /> },
+    { id: 'process', label: 'Process & Notes', shortLabel: 'Notes', icon: <BookOpen className="w-3.5 h-3.5" aria-hidden="true" /> },
+    { id: 'accession', label: 'Accession', shortLabel: 'Details', icon: <Info className="w-3.5 h-3.5" aria-hidden="true" /> },
+    { id: 'rights', label: 'Digital Rights', shortLabel: 'Rights', icon: <Shield className="w-3.5 h-3.5" aria-hidden="true" /> },
   ];
 
   const displayBackdrop = currentPage?.imageUrl || item.thumbnailUrl || item.mediaUrl;
+  const hasPrevNext = siblingItems.length > 1 || Boolean(pages && pages.length > 1);
 
   return (
     <section
       aria-label={`Artefact detail view: ${item.title}`}
-      className="relative w-full min-h-[calc(100dvh-52px)] sm:min-h-[calc(100dvh-64px)] text-white flex flex-col justify-between overflow-hidden"
+      data-testid="artefact-detail-viewport"
+      className="relative w-full h-[calc(100dvh-58px)] sm:h-[calc(100dvh-64px)] text-white overflow-hidden"
       style={{ backgroundColor: 'var(--stage-bg)' }}
-      onTouchStart={handleTouchStart}
-      onTouchEnd={handleTouchEnd}
+      onTouchStart={handleStageTouchStart}
+      onTouchEnd={handleStageTouchEnd}
     >
-      {/* Full-Viewport Ambient Cover Canvas */}
+      {/* 1. FULL-VIEWPORT ARTEFACT CANVAS (Edge-to-Edge) */}
       {item.mediaType === 'image' && (
         <div
+          data-testid="artefact-image-stage"
           className={`absolute inset-0 flex items-center justify-center transition-transform duration-500 ${
             isZoomed ? 'scale-125 sm:scale-150 cursor-zoom-out' : 'cursor-zoom-in'
           }`}
-          onClick={() => setIsZoomed((z) => !z)}
+          onClick={() => {
+            if (activeInfoBox) {
+              closeOverlayExplicit();
+            } else {
+              setIsZoomed((z) => !z);
+            }
+          }}
         >
           <ProtectedMediaFrame
             key={item.id}
@@ -217,39 +374,275 @@ export function ArtefactDetailView({
             onProtectionNotice={onNotify}
             showCornerMark={false}
             className="w-full h-full"
-            imgClassName="!object-cover sm:!object-contain"
+            imgClassName={fitMode === 'cover' ? '!object-cover' : '!object-contain'}
           />
         </div>
       )}
 
       {item.mediaType !== 'image' && (
-        <div aria-hidden="true" className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="w-full h-full opacity-30 blur-2xl scale-110">
-            <ClpMotionImage
-              src={displayBackdrop}
-              alt=""
-              motion="ambient"
-              priority={true}
-              aspectRatio=""
-              roundedClassName="rounded-none"
-              referrerPolicy="no-referrer"
-              className="w-full h-full"
-            />
+        <>
+          <div aria-hidden="true" className="absolute inset-0 overflow-hidden pointer-events-none">
+            <div className="w-full h-full opacity-35 blur-2xl scale-110">
+              <ClpMotionImage
+                src={displayBackdrop}
+                alt=""
+                motion="ambient"
+                priority={true}
+                aspectRatio=""
+                roundedClassName="rounded-none"
+                referrerPolicy="no-referrer"
+                className="w-full h-full"
+              />
+            </div>
+            <div className="absolute inset-0 opacity-60" style={{ backgroundColor: 'var(--stage-bg)' }} />
           </div>
-          <div className="absolute inset-0 opacity-65" style={{ backgroundColor: 'var(--stage-bg)' }} />
-        </div>
+
+          <div className="absolute inset-0 z-10 flex items-center justify-center px-14 sm:px-20 pt-16 pb-28 sm:pb-24">
+            {/* Storybook Multi-Plate Full-Viewport Stage */}
+            {item.mediaType === 'storybook' && (
+              <div className="w-full max-w-5xl h-full flex flex-col items-center justify-center gap-3">
+                <div
+                  className="w-full flex-1 min-h-0 max-h-[62dvh] overflow-hidden shadow-2xl border"
+                  style={{
+                    borderRadius: 'var(--radius-card)',
+                    borderColor: 'var(--border-hairline)',
+                    backgroundColor: 'var(--stage-bg)',
+                  }}
+                >
+                  <ProtectedMediaFrame
+                    key={`${item.id}-${pageIndex}`}
+                    src={currentPage?.imageUrl || item.mediaUrl}
+                    alt={currentPage?.caption || item.altText}
+                    title={item.title}
+                    watermarkLabel={watermarkLabel}
+                    watermarkEnabled={item.watermarkEnabled}
+                    motion="reveal"
+                    priority={true}
+                    onProtectionNotice={onNotify}
+                    className="w-full h-full"
+                    imgClassName="!object-contain"
+                  />
+                </div>
+                {currentPage && (
+                  <div
+                    className="max-w-2xl w-full px-4 py-3 backdrop-blur-xl shadow-lg border text-center space-y-1 shrink-0"
+                    style={{
+                      backgroundColor: 'var(--detail-drawer-bg)',
+                      borderColor: 'var(--border-hairline)',
+                      borderRadius: 'var(--radius-card)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <div className="clp-mono !text-xs" style={{ color: 'var(--clp-muted)' }}>
+                      Page {currentPage.pageNumber} of {pages?.length} · {currentPage.caption}
+                    </div>
+                    {currentPage.stanza && (
+                      <p
+                        className={`clp-quote mx-auto whitespace-pre-line ${
+                          largePoetryText ? '!text-lg' : '!text-sm sm:!text-base'
+                        }`}
+                        style={{ color: 'var(--clp-ink)' }}
+                      >
+                        {currentPage.stanza}
+                      </p>
+                    )}
+                  </div>
+                )}
+                {pages && pages.length > 1 && (
+                  <div className="flex items-center gap-1.5 shrink-0" role="tablist" aria-label="Storybook plates">
+                    {pages.map((p, idx) => (
+                      <button
+                        key={p.pageNumber}
+                        type="button"
+                        role="tab"
+                        aria-selected={idx === pageIndex}
+                        onClick={() => setPageIndex(idx)}
+                        className={`min-w-[36px] min-h-[36px] px-2 clp-mono !text-xs font-medium cursor-pointer transition-colors ${
+                          idx === pageIndex ? '' : 'theme-section-overlay'
+                        }`}
+                        style={{
+                          backgroundColor: idx === pageIndex ? 'var(--accent)' : undefined,
+                          color: idx === pageIndex ? 'var(--accent-contrast)' : undefined,
+                          borderRadius: 'var(--radius-control)',
+                        }}
+                      >
+                        {String(idx + 1).padStart(2, '0')}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Video & Live Stream Full-Viewport Stage */}
+            {(item.mediaType === 'video' || item.mediaType === 'livestream') && (
+              <div className="w-full max-w-5xl">
+                <div
+                  className="w-full aspect-video max-h-[68dvh] overflow-hidden border shadow-2xl"
+                  style={{
+                    backgroundColor: 'var(--stage-bg)',
+                    borderColor: 'var(--border-hairline)',
+                    borderRadius: 'var(--radius-card)',
+                  }}
+                >
+                  {embedUrl ? (
+                    <iframe
+                      src={embedUrl}
+                      title={item.title}
+                      className="w-full h-full border-0"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  ) : (
+                    <video
+                      src={item.mediaUrl}
+                      poster={item.thumbnailUrl}
+                      controls
+                      controlsList="nodownload"
+                      playsInline
+                      className="w-full h-full object-contain"
+                    >
+                      Your browser does not support video playback.
+                    </video>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Audio Listening Full-Viewport Stage */}
+            {item.mediaType === 'audio' && (
+              <div className="w-full max-w-xl flex flex-col items-center gap-5">
+                <div
+                  className="w-52 h-52 sm:w-72 sm:h-72 overflow-hidden border shadow-2xl"
+                  style={{
+                    borderColor: 'var(--border-hairline)',
+                    borderRadius: 'var(--radius-card)',
+                  }}
+                >
+                  <ProtectedMediaFrame
+                    key={item.id}
+                    src={item.thumbnailUrl || item.mediaUrl}
+                    alt={item.altText}
+                    title={item.title}
+                    watermarkLabel={watermarkLabel}
+                    watermarkEnabled={item.watermarkEnabled}
+                    motion="reveal"
+                    priority={true}
+                    onProtectionNotice={onNotify}
+                    className="w-full h-full"
+                  />
+                </div>
+                <div
+                  className="w-full p-4 sm:p-5 backdrop-blur-xl border shadow-xl space-y-3"
+                  style={{
+                    backgroundColor: 'var(--detail-drawer-bg)',
+                    borderColor: 'var(--border-hairline)',
+                    borderRadius: 'var(--radius-card)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div
+                        className="clp-h3 !text-lg truncate"
+                        style={{ color: 'var(--clp-ink)' }}
+                      >
+                        {item.title}
+                      </div>
+                      <div className="clp-muted !text-xs truncate" style={{ color: 'var(--clp-muted)' }}>
+                        {item.mediumLabel || 'Spoken Audio'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isCurrentAudioActive) audio.togglePlay();
+                        else audio.playTrack(item);
+                      }}
+                      aria-label={isCurrentAudioActive && audio.isPlaying ? 'Pause audio' : 'Play audio'}
+                      className="min-w-[48px] min-h-[48px] flex items-center justify-center cursor-pointer shrink-0 transition-opacity hover:opacity-90"
+                      style={{
+                        backgroundColor: 'var(--accent)',
+                        color: 'var(--accent-contrast)',
+                        borderRadius: 'var(--radius-icon)',
+                      }}
+                    >
+                      {isCurrentAudioActive && audio.isPlaying ? (
+                        <Pause className="w-5 h-5" />
+                      ) : (
+                        <Play className="w-5 h-5 ml-0.5" />
+                      )}
+                    </button>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={isCurrentAudioActive && audio.duration > 0 ? audio.duration : 160}
+                    value={isCurrentAudioActive ? audio.currentTime : 0}
+                    onChange={(e) => {
+                      if (!isCurrentAudioActive) audio.playTrack(item);
+                      audio.seek(Number(e.target.value));
+                    }}
+                    aria-label="Audio scrub progress"
+                    className="w-full accent-[var(--accent)] cursor-pointer"
+                  />
+                  <div
+                    className="flex items-center justify-between text-xs font-mono-tabular"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    <span>{formatTime(isCurrentAudioActive ? audio.currentTime : 0)}</span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          audio.setRate(audio.playbackRate === 1 ? 1.25 : audio.playbackRate === 1.25 ? 0.75 : 1)
+                        }
+                        className="min-h-[36px] px-2.5 border cursor-pointer transition-opacity hover:opacity-80"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-hairline)',
+                          color: 'var(--text-primary)',
+                          borderRadius: 'var(--radius-control)',
+                        }}
+                      >
+                        {audio.playbackRate}×
+                      </button>
+                      <button
+                        type="button"
+                        onClick={audio.toggleMute}
+                        aria-label={audio.isMuted ? 'Unmute audio' : 'Mute audio'}
+                        className="min-w-[36px] min-h-[36px] flex items-center justify-center border cursor-pointer transition-opacity hover:opacity-80"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-hairline)',
+                          color: 'var(--text-primary)',
+                          borderRadius: 'var(--radius-control)',
+                        }}
+                      >
+                        {audio.isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                      </button>
+                    </div>
+                    <span>
+                      {isCurrentAudioActive && audio.duration > 0
+                        ? formatTime(audio.duration)
+                        : item.dimensionsOrDuration || '2:40'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </>
       )}
 
-      {/* TOP TRANSPARENT CONTEXT BAR (Theme-Adaptive) */}
-      <div className="relative z-20 px-4 sm:px-6 lg:px-8 pt-4 pb-2 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* 2. TOP FLOATING TRANSPARENT CONTEXT BAR (Overlay) */}
+      <div className="absolute top-0 inset-x-0 z-20 px-4 sm:px-6 lg:px-8 pt-4 pb-2 flex flex-wrap items-center justify-between gap-3 pointer-events-none">
+        <div className="flex items-center gap-2 min-w-0 pointer-events-auto">
           <button
             type="button"
             onClick={onBackToCategory}
-            className="min-h-[40px] px-3.5 inline-flex items-center gap-1.5 text-xs font-medium theme-section-overlay cursor-pointer shrink-0"
-            style={{
-              borderRadius: 'var(--radius-control)',
-            }}
+            className="min-h-[42px] px-3.5 inline-flex items-center gap-1.5 text-xs font-medium theme-section-overlay cursor-pointer shrink-0"
+            style={{ borderRadius: 'var(--radius-control)' }}
           >
             <ArrowLeft className="w-4 h-4" style={{ color: 'var(--overlay-icon-color)' }} aria-hidden="true" />
             <span>Back</span>
@@ -258,9 +651,7 @@ export function ArtefactDetailView({
           <nav
             aria-label="Breadcrumb"
             className="hidden md:flex items-center gap-1.5 text-xs px-3.5 py-2 theme-section-overlay truncate"
-            style={{
-              borderRadius: 'var(--radius-control)',
-            }}
+            style={{ borderRadius: 'var(--radius-control)' }}
           >
             <button type="button" onClick={onGoHome} className="hover:underline cursor-pointer">
               Home
@@ -287,7 +678,7 @@ export function ArtefactDetailView({
           </nav>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 pointer-events-auto">
           <span
             className="clp-mono !text-xs px-3 py-2 theme-section-overlay"
             style={{
@@ -299,455 +690,335 @@ export function ArtefactDetailView({
           </span>
 
           {item.mediaType === 'image' && (
-            <button
-              type="button"
-              onClick={() => setIsZoomed((z) => !z)}
-              aria-label={isZoomed ? 'Reset zoom' : 'Zoom artwork'}
-              className="min-h-[42px] min-w-[42px] px-3 inline-flex items-center justify-center gap-1.5 text-xs font-medium theme-section-overlay cursor-pointer"
-              style={{
-                borderRadius: 'var(--radius-control)',
-                color: 'var(--overlay-text)',
-              }}
-            >
-              {isZoomed ? (
-                <ZoomOut className="w-4 h-4" style={{ color: 'var(--overlay-icon-color)' }} />
-              ) : (
-                <ZoomIn className="w-4 h-4" style={{ color: 'var(--overlay-icon-color)' }} />
-              )}
-              <span className="hidden sm:inline">{isZoomed ? 'Fit' : 'Zoom'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsZoomed(false);
+                  setFitMode((m) => (m === 'cover' ? 'contain' : 'cover'));
+                }}
+                aria-label={fitMode === 'cover' ? 'Fit entire artwork inside frame' : 'Fill full viewport'}
+                className="min-h-[42px] min-w-[42px] px-3 inline-flex items-center justify-center gap-1.5 text-xs font-medium theme-section-overlay cursor-pointer"
+                style={{
+                  borderRadius: 'var(--radius-control)',
+                  color: 'var(--overlay-text)',
+                }}
+              >
+                {fitMode === 'cover' ? (
+                  <Minimize2 className="w-4 h-4" style={{ color: 'var(--overlay-icon-color)' }} />
+                ) : (
+                  <Maximize2 className="w-4 h-4" style={{ color: 'var(--overlay-icon-color)' }} />
+                )}
+                <span className="hidden sm:inline">{fitMode === 'cover' ? 'Fit' : 'Fill'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsZoomed((z) => !z)}
+                aria-label={isZoomed ? 'Reset zoom' : 'Zoom artwork'}
+                className="min-h-[42px] min-w-[42px] px-3 inline-flex items-center justify-center gap-1.5 text-xs font-medium theme-section-overlay cursor-pointer"
+                style={{
+                  borderRadius: 'var(--radius-control)',
+                  color: 'var(--overlay-text)',
+                }}
+              >
+                {isZoomed ? (
+                  <ZoomOut className="w-4 h-4" style={{ color: 'var(--overlay-icon-color)' }} />
+                ) : (
+                  <ZoomIn className="w-4 h-4" style={{ color: 'var(--overlay-icon-color)' }} />
+                )}
+                <span className="hidden sm:inline">{isZoomed ? 'Reset' : 'Zoom'}</span>
+              </button>
+            </>
           )}
         </div>
       </div>
 
-      {/* CENTER INTERACTIVE STAGE (For Storybook, Video/Live, Audio) */}
-      <div className="relative z-20 flex-1 flex items-center justify-center px-4 sm:px-14 py-4">
-        {/* Prev / Next Navigation Controls */}
-        {(siblingItems.length > 1 || (pages && pages.length > 1)) && (
-          <>
-            <button
-              type="button"
-              onClick={handlePrev}
-              aria-label={pages && pageIndex > 0 ? 'Previous plate' : 'Previous artefact'}
-              className="absolute left-2.5 sm:left-5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] theme-section-overlay flex items-center justify-center cursor-pointer transition-transform hover:scale-105"
-              style={{
-                borderRadius: 'var(--radius-icon)',
-                color: 'var(--overlay-icon-color)',
-              }}
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleNext}
-              aria-label={pages && pageIndex < pages.length - 1 ? 'Next plate' : 'Next artefact'}
-              className="absolute right-2.5 sm:right-5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] theme-section-overlay flex items-center justify-center cursor-pointer transition-transform hover:scale-105"
-              style={{
-                borderRadius: 'var(--radius-icon)',
-                color: 'var(--overlay-icon-color)',
-              }}
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
-          </>
-        )}
+      {/* 3. FLOATING OVERLAY PREV / NEXT NAVIGATION CONTROL ICONS */}
+      {hasPrevNext && (
+        <>
+          <button
+            type="button"
+            onClick={handlePrev}
+            aria-label={pages && pageIndex > 0 ? 'Previous plate' : 'Previous artefact'}
+            data-testid="detail-prev-overlay"
+            className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-30 min-w-[48px] min-h-[48px] theme-section-overlay flex items-center justify-center cursor-pointer transition-transform duration-200 hover:scale-105 active:scale-95 shadow-md"
+            style={{
+              borderRadius: 'var(--radius-icon)',
+              color: 'var(--overlay-icon-color)',
+            }}
+          >
+            <ChevronLeft className="w-5 h-5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={handleNext}
+            aria-label={pages && pageIndex < pages.length - 1 ? 'Next plate' : 'Next artefact'}
+            data-testid="detail-next-overlay"
+            className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-30 min-w-[48px] min-h-[48px] theme-section-overlay flex items-center justify-center cursor-pointer transition-transform duration-200 hover:scale-105 active:scale-95 shadow-md"
+            style={{
+              borderRadius: 'var(--radius-icon)',
+              color: 'var(--overlay-icon-color)',
+            }}
+          >
+            <ChevronRight className="w-5 h-5" aria-hidden="true" />
+          </button>
+        </>
+      )}
 
-        {/* Storybook Multi-Plate Spread */}
-        {item.mediaType === 'storybook' && (
-          <div className="w-full max-w-4xl flex flex-col items-center gap-4">
-            <div
-              className="w-full max-h-[54dvh] aspect-[4/3] overflow-hidden shadow-2xl border"
-              style={{
-                borderRadius: 'var(--radius-card)',
-                borderColor: 'var(--border-hairline)',
-                backgroundColor: 'var(--stage-bg)',
-              }}
-            >
-              <ProtectedMediaFrame
-                key={`${item.id}-${pageIndex}`}
-                src={currentPage?.imageUrl || item.mediaUrl}
-                alt={currentPage?.caption || item.altText}
-                title={item.title}
-                watermarkLabel={watermarkLabel}
-                watermarkEnabled={item.watermarkEnabled}
-                motion="reveal"
-                priority={true}
-                onProtectionNotice={onNotify}
-                className="w-full h-full"
-                imgClassName="!object-contain"
-              />
+      {/* 4. MOBILE / TABLET DISMISS BACKDROP SCRIM (When slide-up overlay is open on <lg viewports) */}
+      <AnimatePresence>
+        {activeInfoBox && (
+          <motion.div
+            key="overlay-scrim"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reducedMotion ? 0.01 : 0.18 }}
+            aria-hidden="true"
+            onClick={closeOverlayExplicit}
+            className="lg:hidden fixed inset-0 z-30 bg-black/35 backdrop-blur-[2px]"
+          />
+        )}
+      </AnimatePresence>
+
+      {/* 5. SLIDE-OUT TRANSPARENT INFO OVERLAY (Hover + Auto-Close on Desktop; Slide-Up Sheet on Tablet/Mobile) */}
+      <AnimatePresence mode="wait">
+        {activeInfoBox && (
+          <motion.aside
+            key={activeInfoBox}
+            data-testid="detail-info-slideout"
+            data-category={activeInfoBox}
+            data-auto-closing={isAutoClosing ? 'true' : 'false'}
+            aria-label={`Artefact information: ${activeInfoBox}`}
+            onMouseEnter={handlePanelMouseEnter}
+            onMouseLeave={handlePanelMouseLeave}
+            onTouchStart={handleSheetTouchStart}
+            onTouchEnd={handleSheetTouchEnd}
+            initial={
+              reducedMotion
+                ? { opacity: 1 }
+                : isHoverCapable
+                  ? { opacity: 0, x: 40 }
+                  : { opacity: 0, y: 36 }
+            }
+            animate={{ opacity: 1, x: 0, y: 0 }}
+            exit={
+              reducedMotion
+                ? { opacity: 0 }
+                : isHoverCapable
+                  ? { opacity: 0, x: 40 }
+                  : { opacity: 0, y: 36 }
+            }
+            transition={{ duration: reducedMotion ? 0.01 : 0.28, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed lg:absolute left-3 right-3 bottom-[134px] sm:bottom-[92px] lg:left-auto lg:right-6 lg:bottom-[92px] lg:w-[420px] max-h-[54dvh] lg:max-h-[62dvh] z-40 flex flex-col backdrop-blur-xl shadow-2xl border overflow-hidden"
+            style={{
+              backgroundColor: 'var(--detail-drawer-bg)',
+              borderColor: 'var(--border-hairline)',
+              color: 'var(--text-primary)',
+              borderRadius: 'var(--radius-card)',
+            }}
+          >
+            {/* Mobile / Tablet Grab Handle */}
+            <div className="lg:hidden pt-2.5 pb-1 flex justify-center shrink-0" aria-hidden="true">
+              <div className="w-10 h-1 rounded-full" style={{ backgroundColor: 'var(--border-strong)' }} />
             </div>
-            {currentPage && (
-              <div
-                className="max-w-2xl w-full p-4 backdrop-blur-xl shadow-lg border text-center space-y-1.5"
-                style={{
-                  backgroundColor: 'var(--detail-drawer-bg)',
-                  borderColor: 'var(--border-hairline)',
-                  borderRadius: 'var(--radius-card)',
-                  color: 'var(--text-primary)',
+
+            {/* Subtle Auto-Close Countdown Hairline (Desktop Hover Mode) */}
+            {isHoverCapable && isAutoClosing && !reducedMotion && (
+              <motion.div
+                key={`timer-${activeInfoBox}-${isAutoClosing}`}
+                aria-hidden="true"
+                initial={{ scaleX: 1 }}
+                animate={{ scaleX: 0 }}
+                transition={{
+                  duration:
+                    (pointerInDockRef.current ? OVERLAY_IDLE_CLOSE_MS : OVERLAY_AUTO_CLOSE_MS) / 1000,
+                  ease: 'linear',
                 }}
-              >
-                <div className="clp-mono !text-xs" style={{ color: 'var(--clp-muted)' }}>
-                  Page {currentPage.pageNumber} of {pages?.length} · {currentPage.caption}
-                </div>
-                {currentPage.stanza && (
-                  <p
-                    className={`clp-quote mx-auto whitespace-pre-line ${
-                      largePoetryText ? '!text-xl' : '!text-base'
-                    }`}
-                    style={{ color: 'var(--clp-ink)' }}
-                  >
-                    {currentPage.stanza}
-                  </p>
-                )}
-              </div>
-            )}
-            {pages && pages.length > 1 && (
-              <div className="flex items-center gap-2" role="tablist" aria-label="Storybook plates">
-                {pages.map((p, idx) => (
-                  <button
-                    key={p.pageNumber}
-                    type="button"
-                    role="tab"
-                    aria-selected={idx === pageIndex}
-                    onClick={() => setPageIndex(idx)}
-                    className={`min-w-[40px] min-h-[40px] px-2.5 clp-mono !text-xs font-medium cursor-pointer transition-colors ${
-                      idx === pageIndex ? '' : 'theme-section-overlay'
-                    }`}
-                    style={{
-                      backgroundColor: idx === pageIndex ? 'var(--accent)' : undefined,
-                      color: idx === pageIndex ? 'var(--accent-contrast)' : undefined,
-                      borderRadius: 'var(--radius-control)',
-                    }}
-                  >
-                    {String(idx + 1).padStart(2, '0')}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Video & Live Stream Player */}
-        {(item.mediaType === 'video' || item.mediaType === 'livestream') && (
-          <div className="w-full max-w-4xl space-y-3">
-            <div
-              className="w-full aspect-video overflow-hidden border shadow-2xl"
-              style={{
-                backgroundColor: 'var(--stage-bg)',
-                borderColor: 'var(--border-hairline)',
-                borderRadius: 'var(--radius-card)',
-              }}
-            >
-              {embedUrl ? (
-                <iframe
-                  src={embedUrl}
-                  title={item.title}
-                  className="w-full h-full border-0"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
-              ) : (
-                <video
-                  src={item.mediaUrl}
-                  poster={item.thumbnailUrl}
-                  controls
-                  controlsList="nodownload"
-                  playsInline
-                  className="w-full h-full object-contain"
-                >
-                  Your browser does not support video playback.
-                </video>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Audio Listening Canvas */}
-        {item.mediaType === 'audio' && (
-          <div className="w-full max-w-xl flex flex-col items-center gap-5">
-            <div
-              className="w-56 h-56 sm:w-72 sm:h-72 overflow-hidden border shadow-2xl"
-              style={{
-                borderColor: 'var(--border-hairline)',
-                borderRadius: 'var(--radius-card)',
-              }}
-            >
-              <ProtectedMediaFrame
-                key={item.id}
-                src={item.thumbnailUrl || item.mediaUrl}
-                alt={item.altText}
-                title={item.title}
-                watermarkLabel={watermarkLabel}
-                watermarkEnabled={item.watermarkEnabled}
-                motion="reveal"
-                priority={true}
-                onProtectionNotice={onNotify}
-                className="w-full h-full"
+                className="h-[2px] w-full origin-left shrink-0"
+                style={{ backgroundColor: 'var(--clp-text-accent)' }}
               />
-            </div>
-            <div
-              className="w-full p-4 sm:p-5 backdrop-blur-xl border shadow-xl space-y-3"
-              style={{
-                backgroundColor: 'var(--detail-drawer-bg)',
-                borderColor: 'var(--border-hairline)',
-                borderRadius: 'var(--radius-card)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div
-                    className="clp-h3 !text-lg truncate"
-                    style={{ color: 'var(--clp-ink)' }}
-                  >
-                    {item.title}
-                  </div>
-                  <div className="clp-muted !text-xs truncate" style={{ color: 'var(--clp-muted)' }}>
-                    {item.mediumLabel || 'Spoken Audio'}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isCurrentAudioActive) audio.togglePlay();
-                    else audio.playTrack(item);
-                  }}
-                  aria-label={isCurrentAudioActive && audio.isPlaying ? 'Pause audio' : 'Play audio'}
-                  className="min-w-[48px] min-h-[48px] flex items-center justify-center cursor-pointer shrink-0 transition-opacity hover:opacity-90"
-                  style={{
-                    backgroundColor: 'var(--accent)',
-                    color: 'var(--accent-contrast)',
-                    borderRadius: 'var(--radius-icon)',
-                  }}
-                >
-                  {isCurrentAudioActive && audio.isPlaying ? (
-                    <Pause className="w-5 h-5" />
-                  ) : (
-                    <Play className="w-5 h-5 ml-0.5" />
-                  )}
-                </button>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={isCurrentAudioActive && audio.duration > 0 ? audio.duration : 160}
-                value={isCurrentAudioActive ? audio.currentTime : 0}
-                onChange={(e) => {
-                  if (!isCurrentAudioActive) audio.playTrack(item);
-                  audio.seek(Number(e.target.value));
-                }}
-                aria-label="Audio scrub progress"
-                className="w-full accent-[var(--accent)] cursor-pointer"
-              />
-              <div
-                className="flex items-center justify-between text-xs font-mono-tabular"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                <span>{formatTime(isCurrentAudioActive ? audio.currentTime : 0)}</span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      audio.setRate(audio.playbackRate === 1 ? 1.25 : audio.playbackRate === 1.25 ? 0.75 : 1)
-                    }
-                    className="min-h-[36px] px-2.5 border cursor-pointer transition-opacity hover:opacity-80"
-                    style={{
-                      backgroundColor: 'var(--bg-surface)',
-                      borderColor: 'var(--border-hairline)',
-                      color: 'var(--text-primary)',
-                      borderRadius: 'var(--radius-control)',
-                    }}
-                  >
-                    {audio.playbackRate}×
-                  </button>
-                  <button
-                    type="button"
-                    onClick={audio.toggleMute}
-                    aria-label={audio.isMuted ? 'Unmute audio' : 'Mute audio'}
-                    className="min-w-[36px] min-h-[36px] flex items-center justify-center border cursor-pointer transition-opacity hover:opacity-80"
-                    style={{
-                      backgroundColor: 'var(--bg-surface)',
-                      borderColor: 'var(--border-hairline)',
-                      color: 'var(--text-primary)',
-                      borderRadius: 'var(--radius-control)',
-                    }}
-                  >
-                    {audio.isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                  </button>
-                </div>
-                <span>
-                  {isCurrentAudioActive && audio.duration > 0
-                    ? formatTime(audio.duration)
-                    : item.dimensionsOrDuration || '2:40'}
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
+            )}
 
-        {/* CATEGORICAL TRANSPARENT ROLL-IN INFO BOX (Adapts fully to active Theme Pack & Light/Dark mode) */}
-        <AnimatePresence mode="wait">
-          {activeInfoBox && (
-            <motion.aside
-              key={activeInfoBox}
-              aria-label={`Artefact information: ${activeInfoBox}`}
-              initial={reducedMotion ? { opacity: 1 } : { opacity: 0, x: 24, y: 10 }}
-              animate={{ opacity: 1, x: 0, y: 0 }}
-              exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: 24, y: 10 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className="fixed lg:absolute left-3 right-3 bottom-[124px] sm:bottom-[92px] lg:left-auto lg:right-8 lg:bottom-24 lg:w-[410px] max-h-[46dvh] lg:max-h-[58dvh] z-30 flex flex-col backdrop-blur-xl shadow-2xl overflow-hidden"
-              style={{
-                backgroundColor: 'var(--detail-drawer-bg)',
-                color: 'var(--text-primary)',
-                borderRadius: 'var(--radius-card)',
-              }}
+            <div
+              className="px-5 py-3 border-b flex items-center justify-between gap-3 shrink-0"
+              style={{ borderColor: 'var(--border-hairline)' }}
             >
-              <div
-                className="px-5 py-3.5 border-b flex items-center justify-between gap-3 shrink-0"
-                style={{ borderColor: 'var(--border-hairline)' }}
-              >
-                <span className="clp-eyebrow">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="clp-eyebrow truncate">
                   {activeInfoBox === 'poetry' && 'Poetic Writeup'}
                   {activeInfoBox === 'process' && 'Process & Notes'}
                   {activeInfoBox === 'accession' && 'Accession'}
                   {activeInfoBox === 'rights' && 'Digital Rights'}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setActiveInfoBox(null)}
-                  aria-label="Collapse info panel"
-                  className="min-w-[40px] min-h-[40px] flex items-center justify-center cursor-pointer transition-opacity hover:opacity-75"
-                  style={{
-                    color: 'var(--text-secondary)',
-                    borderRadius: 'var(--radius-control)',
-                  }}
-                >
-                  <X className="w-4 h-4" />
-                </button>
               </div>
+              <button
+                type="button"
+                onClick={closeOverlayExplicit}
+                aria-label="Close info panel"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center cursor-pointer transition-opacity hover:opacity-75"
+                style={{
+                  color: 'var(--text-secondary)',
+                  borderRadius: 'var(--radius-control)',
+                }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-              <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
-                {activeInfoBox === 'poetry' && (
-                  <>
-                    <h3 className="clp-display !text-2xl" style={{ color: 'var(--clp-ink)' }}>
-                      {item.poemTitle || item.title}
-                    </h3>
-                    {item.poemBody ? (
-                      <blockquote
-                        className={`clp-quote whitespace-pre-line ${
-                          largePoetryText ? '!text-xl !leading-loose' : '!text-base !leading-[1.8]'
-                        }`}
-                        style={{ color: 'var(--clp-ink)' }}
-                      >
-                        {item.poemBody}
-                      </blockquote>
-                    ) : (
-                      <p className="clp-muted" style={{ color: 'var(--clp-muted)' }}>
-                        No poetic writeup attached to this piece yet.
-                      </p>
-                    )}
-                  </>
-                )}
+            {/* Mobile & Tablet Inline Quick-Switch Tabs inside Sheet */}
+            <div
+              className="lg:hidden px-3 py-2 border-b flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0"
+              style={{ borderColor: 'var(--border-hairline)' }}
+              role="tablist"
+              aria-label="Switch artefact information panel"
+            >
+              {infoTabs.map((tab) => {
+                const selected = activeInfoBox === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => setActiveInfoBox(tab.id)}
+                    className="min-h-[36px] px-3 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    style={{
+                      backgroundColor: selected ? 'var(--accent)' : 'var(--bg-surface)',
+                      color: selected ? 'var(--accent-contrast)' : 'var(--text-primary)',
+                      borderRadius: 'var(--radius-control)',
+                    }}
+                  >
+                    <span style={{ color: selected ? 'var(--accent-contrast)' : 'var(--clp-text-accent)' }}>
+                      {tab.icon}
+                    </span>
+                    <span>{tab.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-                {activeInfoBox === 'process' && (
-                  <>
-                    <h3 className="clp-h3" style={{ color: 'var(--clp-ink)' }}>
-                      Craft, Materials &amp; Story
-                    </h3>
-                    <p className="clp-body" style={{ color: 'var(--clp-ink)' }}>
-                      {item.artistNotes ||
-                        'Created inside the studio archive with curated material fidelity.'}
-                    </p>
-                    {item.tags && item.tags.length > 0 && (
-                      <div
-                        className="pt-2 border-t clp-mono !text-xs"
-                        style={{ borderColor: 'var(--border-hairline)', color: 'var(--clp-muted)' }}
-                      >
-                        Keywords: {item.tags.join(' · ')}
-                      </div>
-                    )}
-                  </>
-                )}
-
-                {activeInfoBox === 'accession' && (
-                  <dl className="divide-y text-sm" style={{ borderColor: 'var(--border-hairline)' }}>
-                    <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
-                      <dt style={{ color: 'var(--text-muted)' }}>Artist</dt>
-                      <dd className="font-medium text-right" style={{ color: 'var(--text-primary)' }}>{item.authorName}</dd>
-                    </div>
-                    <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
-                      <dt style={{ color: 'var(--text-muted)' }}>Provenance</dt>
-                      <dd className="text-right" style={{ color: 'var(--text-primary)' }}>
-                        {isExternal ? 'Guest Artist' : 'Original'}
-                      </dd>
-                    </div>
-                    <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
-                      <dt style={{ color: 'var(--text-muted)' }}>Collection</dt>
-                      <dd className="text-right" style={{ color: 'var(--text-primary)' }}>{collectionTitle}</dd>
-                    </div>
-                    <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
-                      <dt style={{ color: 'var(--text-muted)' }}>Medium</dt>
-                      <dd className="text-right" style={{ color: 'var(--text-primary)' }}>
-                        {item.mediumLabel || MEDIA_TYPE_LABELS[item.mediaType]}
-                      </dd>
-                    </div>
-                    {item.dimensionsOrDuration && (
-                      <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
-                        <dt style={{ color: 'var(--text-muted)' }}>Scale / Duration</dt>
-                        <dd className="font-mono-tabular text-right" style={{ color: 'var(--text-primary)' }}>
-                          {item.dimensionsOrDuration}
-                        </dd>
-                      </div>
-                    )}
-                    <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
-                      <dt style={{ color: 'var(--text-muted)' }}>Year</dt>
-                      <dd className="font-mono-tabular text-right" style={{ color: 'var(--text-primary)' }}>
-                        {item.yearCreated || '2026'}
-                      </dd>
-                    </div>
-                  </dl>
-                )}
-
-                {activeInfoBox === 'rights' && (
-                  <div className="space-y-3">
-                    <p className="text-sm font-medium flex items-center gap-2" style={{ color: 'var(--clp-ink)' }}>
-                      <Shield className="w-4 h-4 shrink-0" style={{ color: 'var(--clp-text-accent)' }} />
-                      <span>{item.rightsNotice}</span>
-                    </p>
-                    <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                      Protected public exhibition display. Direct saving and drag extraction are
-                      restricted; licensing or press inquiries require attribution.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyCitation()}
-                      className="w-full min-h-[42px] px-4 text-xs font-medium inline-flex items-center justify-center gap-2 cursor-pointer transition-opacity hover:opacity-90"
-                      style={{
-                        backgroundColor: 'var(--accent)',
-                        color: 'var(--accent-contrast)',
-                        borderRadius: 'var(--radius-control)',
-                      }}
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
+              {activeInfoBox === 'poetry' && (
+                <>
+                  <h3 className="clp-display !text-2xl" style={{ color: 'var(--clp-ink)' }}>
+                    {item.poemTitle || item.title}
+                  </h3>
+                  {item.poemBody ? (
+                    <blockquote
+                      className={`clp-quote whitespace-pre-line ${
+                        largePoetryText ? '!text-xl !leading-loose' : '!text-base !leading-[1.8]'
+                      }`}
+                      style={{ color: 'var(--clp-ink)' }}
                     >
-                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Copy Attribution Citation</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </motion.aside>
-          )}
-        </AnimatePresence>
-      </div>
+                      {item.poemBody}
+                    </blockquote>
+                  ) : (
+                    <p className="clp-muted" style={{ color: 'var(--clp-muted)' }}>
+                      No poetic writeup attached to this piece yet.
+                    </p>
+                  )}
+                </>
+              )}
 
-      {/* FULL-WIDTH FLUSH-BOTTOM 90% TRANSPARENT TITLE & ROLL-IN DOCK (No Outline, Theme-Adaptive) */}
-      <div className="relative z-20 w-full theme-section-overlay pb-16 sm:pb-0">
-        <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              {activeInfoBox === 'process' && (
+                <>
+                  <h3 className="clp-h3" style={{ color: 'var(--clp-ink)' }}>
+                    Craft, Materials &amp; Story
+                  </h3>
+                  <p className="clp-body" style={{ color: 'var(--clp-ink)' }}>
+                    {item.artistNotes ||
+                      'Created inside the studio archive with curated material fidelity.'}
+                  </p>
+                  {item.tags && item.tags.length > 0 && (
+                    <div
+                      className="pt-2 border-t clp-mono !text-xs"
+                      style={{ borderColor: 'var(--border-hairline)', color: 'var(--clp-muted)' }}
+                    >
+                      Keywords: {item.tags.join(' · ')}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {activeInfoBox === 'accession' && (
+                <dl className="divide-y text-sm" style={{ borderColor: 'var(--border-hairline)' }}>
+                  <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
+                    <dt style={{ color: 'var(--text-muted)' }}>Artist</dt>
+                    <dd className="font-medium text-right" style={{ color: 'var(--text-primary)' }}>{item.authorName}</dd>
+                  </div>
+                  <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
+                    <dt style={{ color: 'var(--text-muted)' }}>Provenance</dt>
+                    <dd className="text-right" style={{ color: 'var(--text-primary)' }}>
+                      {isExternal ? 'Guest Artist' : 'Original'}
+                    </dd>
+                  </div>
+                  <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
+                    <dt style={{ color: 'var(--text-muted)' }}>Collection</dt>
+                    <dd className="text-right" style={{ color: 'var(--text-primary)' }}>{collectionTitle}</dd>
+                  </div>
+                  <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
+                    <dt style={{ color: 'var(--text-muted)' }}>Medium</dt>
+                    <dd className="text-right" style={{ color: 'var(--text-primary)' }}>
+                      {item.mediumLabel || MEDIA_TYPE_LABELS[item.mediaType]}
+                    </dd>
+                  </div>
+                  {item.dimensionsOrDuration && (
+                    <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
+                      <dt style={{ color: 'var(--text-muted)' }}>Scale / Duration</dt>
+                      <dd className="font-mono-tabular text-right" style={{ color: 'var(--text-primary)' }}>
+                        {item.dimensionsOrDuration}
+                      </dd>
+                    </div>
+                  )}
+                  <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
+                    <dt style={{ color: 'var(--text-muted)' }}>Year</dt>
+                    <dd className="font-mono-tabular text-right" style={{ color: 'var(--text-primary)' }}>
+                      {item.yearCreated || '2026'}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+
+              {activeInfoBox === 'rights' && (
+                <div className="space-y-3">
+                  <p className="text-sm font-medium flex items-center gap-2" style={{ color: 'var(--clp-ink)' }}>
+                    <Shield className="w-4 h-4 shrink-0" style={{ color: 'var(--clp-text-accent)' }} />
+                    <span>{item.rightsNotice}</span>
+                  </p>
+                  <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                    Protected public exhibition display. Direct saving and drag extraction are
+                    restricted; licensing or press inquiries require attribution.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCitation()}
+                    className="w-full min-h-[42px] px-4 text-xs font-medium inline-flex items-center justify-center gap-2 cursor-pointer transition-opacity hover:opacity-90"
+                    style={{
+                      backgroundColor: 'var(--accent)',
+                      color: 'var(--accent-contrast)',
+                      borderRadius: 'var(--radius-control)',
+                    }}
+                  >
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Copy Attribution Citation</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
+
+      {/* 6. FULL-WIDTH FLUSH-BOTTOM HORIZONTAL OVERLAY BAR (Hover-Trigger on Desktop, Tap-Trigger on Tablet/Mobile) */}
+      <div className="absolute bottom-0 inset-x-0 z-20 w-full theme-section-overlay pb-14 sm:pb-0">
+        <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-3.5 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="max-w-xl min-w-0 space-y-0.5">
             <h1
               className="clp-display truncate"
               style={{
-                fontSize: 'clamp(1.65rem, 3vw, 2.5rem)',
+                fontSize: 'clamp(1.5rem, 2.8vw, 2.35rem)',
                 color: 'var(--overlay-text)',
               }}
             >
@@ -766,7 +1037,8 @@ export function ArtefactDetailView({
           <div
             className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5"
             role="toolbar"
-            aria-label="Toggle transparent artefact information overlays"
+            aria-label="Artefact information overlays"
+            onMouseLeave={handleDockMouseLeave}
           >
             {infoTabs.map((tab) => {
               const active = activeInfoBox === tab.id;
@@ -774,9 +1046,17 @@ export function ArtefactDetailView({
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => toggleCategoryBox(tab.id)}
+                  onMouseEnter={() => handleTabMouseEnter(tab.id)}
+                  onFocus={() => {
+                    if (isHoverCapable) {
+                      setActiveInfoBox(tab.id);
+                      scheduleAutoClose(OVERLAY_IDLE_CLOSE_MS);
+                    }
+                  }}
+                  onClick={() => handleTabClick(tab.id)}
+                  aria-expanded={active}
                   aria-pressed={active}
-                  className="min-h-[40px] px-3.5 text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                  className="min-h-[42px] px-3.5 text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                   style={{
                     backgroundColor: active ? 'var(--accent)' : 'var(--overlay-icon-bg)',
                     color: active ? 'var(--accent-contrast)' : 'var(--overlay-text)',
@@ -786,7 +1066,8 @@ export function ArtefactDetailView({
                   <span style={{ color: active ? 'var(--accent-contrast)' : 'var(--overlay-icon-color)' }}>
                     {tab.icon}
                   </span>
-                  <span>{tab.label}</span>
+                  <span className="hidden sm:inline">{tab.label}</span>
+                  <span className="sm:hidden">{tab.shortLabel}</span>
                 </button>
               );
             })}

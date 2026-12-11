@@ -39,6 +39,11 @@ import {
   getDomainForMediaType,
   type MediaDomain,
 } from './data/journeyCatalog';
+import {
+  createCoverSessionSeed,
+  partitionCoverPosters,
+  resolveCoverImage,
+} from './lib/coverResolver';
 import { THEME_PACKS } from './data/themes';
 import type {
   MediaCollection,
@@ -76,6 +81,7 @@ function AtelierShell() {
   // Unfolding 3-Tier Navigation Route inside the Unified Adaptive Shell
   const [route, setRoute] = useState<JourneyRoute>({ level: 'home' });
   const [homeResetSignal, setHomeResetSignal] = useState(0);
+  const [coverSessionSeed] = useState<number>(() => createCoverSessionSeed());
 
   // Auth & RBAC State
   const [authReady, setAuthReady] = useState(false);
@@ -232,8 +238,26 @@ function AtelierShell() {
   }, [authReady, uid, isCurator]);
 
   const hasLiveCloudItems = cloudApprovedItems.length > 0;
-  const publicItems = hasLiveCloudItems ? cloudApprovedItems : STARTER_MEDIA_ITEMS;
+  const rawPublicItems = hasLiveCloudItems ? cloudApprovedItems : STARTER_MEDIA_ITEMS;
+  const { contentItems: publicItems, coverPosters } = useMemo(
+    () => partitionCoverPosters(rawPublicItems),
+    [rawPublicItems]
+  );
   const collections = cloudCollections.length > 0 ? cloudCollections : STARTER_COLLECTIONS;
+
+  const studioCover = useMemo(
+    () =>
+      resolveCoverImage({
+        scope: 'collaborate',
+        coverPosters,
+        fallbackGroupItems: [],
+        defaultSrc: GENERATED_ASSETS.videoStudio,
+        defaultAlt:
+          'Sunlit artist drafting desk with pigments, fountain pens, and open linen sketchbook',
+        sessionSeed: coverSessionSeed,
+      }),
+    [coverPosters, coverSessionSeed]
+  );
 
   // Lookup across both public & studio items when inspecting a submission
   const allAccessibleItems = useMemo(() => {
@@ -247,7 +271,10 @@ function AtelierShell() {
   // Resolve active Detail View item + siblings
   const detailContext = useMemo(() => {
     if (route.level !== 'detail') return null;
-    const cats = getAdvisedCategories(route.domain, publicItems, collections);
+    const cats = getAdvisedCategories(route.domain, publicItems, collections, {
+      coverPosters,
+      sessionSeed: coverSessionSeed,
+    });
     const matchedCat = cats.find((c) => c.id === route.categoryId) || cats[0];
     const targetItem =
       allAccessibleItems.find((i) => i.id === route.itemId) || matchedCat?.items[0] || null;
@@ -261,7 +288,7 @@ function AtelierShell() {
       siblings,
       categoryTitle: matchedCat?.title || 'Selected Archive',
     };
-  }, [allAccessibleItems, collections, publicItems, route]);
+  }, [allAccessibleItems, collections, coverPosters, coverSessionSeed, publicItems, route]);
 
   const handlePrimaryAction = async () => {
     if (user) {
@@ -629,6 +656,8 @@ function AtelierShell() {
         {route.level === 'home' && (
           <HomePortalFlow
             items={publicItems}
+            coverPosters={coverPosters}
+            coverSessionSeed={coverSessionSeed}
             collections={collections}
             studioSettings={studioSettings}
             isSignedIn={Boolean(user)}
@@ -667,6 +696,8 @@ function AtelierShell() {
             domain={route.domain}
             categoryId={route.level === 'category' ? route.categoryId : undefined}
             allItems={publicItems}
+            coverPosters={coverPosters}
+            coverSessionSeed={coverSessionSeed}
             collections={collections}
             studioSettings={studioSettings}
             footer={
@@ -739,8 +770,8 @@ function AtelierShell() {
             >
               <div className="absolute inset-0 overflow-hidden">
                 <ProtectedMediaFrame
-                  src={GENERATED_ASSETS.videoStudio}
-                  alt="Sunlit artist drafting desk with pigments, fountain pens, and open linen sketchbook"
+                  src={studioCover.src}
+                  alt={studioCover.alt}
                   title="Collaborate"
                   watermarkEnabled={false}
                   showCornerMark={false}

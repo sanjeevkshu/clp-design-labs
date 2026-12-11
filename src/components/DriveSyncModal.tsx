@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Feather, Folder, FolderOpen, Link2, RefreshCw, Search, X } from 'lucide-react';
+import { Check, Feather, Folder, FolderOpen, Image as ImageIcon, Link2, RefreshCw, Search, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
   buildDriveMediaUrls,
@@ -17,9 +17,11 @@ import {
   type DriveMediaFile,
   type DriveSidecarFile,
 } from '../lib/drive';
+import { detectDriveCoverPoster } from '../lib/coverResolver';
+import { buildDriveMediaRecord } from '../lib/driveSyncCore';
 import { getDriveAccessToken, googleSignIn } from '../lib/firebase';
-import { createMediaCollection, submitMediaItem } from '../lib/mediaService';
-import { RIGHTS_PRESETS, type MediaCollection } from '../types/media';
+import { createMediaCollection, upsertDriveMediaItem } from '../lib/mediaService';
+import type { MediaCollection } from '../types/media';
 import { ClpMotionImage } from './ClpMotionImage';
 
 const SAVED_DRIVE_LINK_KEY = 'clp_drive_folder_link_v1';
@@ -322,15 +324,10 @@ export function DriveSyncModal({
       }
 
       let linkedSidecarCount = 0;
+      let coverPosterCount = 0;
+      let updatedCount = 0;
 
       for (const file of selectedFiles) {
-        const mediaType = inferMediaTypeFromMime(file.mimeType);
-        const { mediaUrl, thumbnailUrl } = buildDriveMediaUrls(file);
-        const fallbackTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
-        const fallbackYear = file.createdTime
-          ? file.createdTime.slice(0, 4)
-          : new Date().getFullYear().toString();
-
         const matchedSidecar = findMatchedSidecar(file);
         let parsed: ReturnType<typeof parseClpMarkdownSidecar> = {};
         if (matchedSidecar && accessToken) {
@@ -343,55 +340,67 @@ export function DriveSyncModal({
           }
         }
 
-        const pathContext = `${file.folderPath || ''} ${activeFolder?.name || ''}`;
-        const folderSuggestsExternal = /external|guest|collab/i.test(pathContext);
+        const record = buildDriveMediaRecord({
+          file,
+          parsedSidecar: parsed,
+          rootFolderName: linkedRootFolder?.name,
+          activeFolderName: activeFolder?.name,
+          collectionId: resolvedCollectionId,
+          fallbackPoemNote: poemNote,
+          status: isCurator && publishDirectly ? 'approved' : 'pending',
+        });
 
-        const mergedTags = Array.from(
-          new Set([
-            ...(parsed.tags || []),
-            'google-drive',
-            mediaType,
-            ...(parsed.origin === 'external-artist' || folderSuggestsExternal
-              ? ['external-artist']
-              : []),
-          ])
-        );
+        if (record.isCoverPoster) {
+          coverPosterCount += 1;
+        }
 
-        await submitMediaItem(
+        const result = await upsertDriveMediaItem(
+          record.docId,
           {
-            title: parsed.title || fallbackTitle || file.name,
-            mediaType,
-            mediaUrl,
-            thumbnailUrl,
-            embedProvider: 'google_drive',
-            externalId: file.id,
-            altText:
-              parsed.altText ||
-              file.description ||
-              `${parsed.title || fallbackTitle} imported from Google Drive archive`,
-            collectionId: resolvedCollectionId,
-            poemTitle: parsed.poemTitle || '',
-            poemBody: parsed.poemBody || poemNote,
-            artistNotes:
-              parsed.artistNotes || file.description || 'Imported via Google Drive Album Sync.',
-            mediumLabel:
-              parsed.mediumLabel ||
-              `Google Drive · ${file.mimeType.split('/')[1]?.toUpperCase() || 'Media'}`,
-            dimensionsOrDuration: parsed.dimensionsOrDuration || formatDriveDimensions(file),
-            yearCreated: parsed.yearCreated || fallbackYear,
-            tags: mergedTags,
-            rightsNotice: parsed.rightsNotice || RIGHTS_PRESETS[0],
-            watermarkEnabled: parsed.watermarkEnabled ?? true,
+            title: record.title,
+            mediaType: record.mediaType,
+            mediaUrl: record.mediaUrl,
+            thumbnailUrl: record.thumbnailUrl,
+            embedProvider: record.embedProvider,
+            externalId: record.externalId,
+            altText: record.altText,
+            collectionId: record.collectionId,
+            poemTitle: record.poemTitle,
+            poemBody: record.poemBody,
+            artistNotes: record.artistNotes,
+            mediumLabel: record.mediumLabel,
+            dimensionsOrDuration: record.dimensionsOrDuration,
+            yearCreated: record.yearCreated,
+            tags: record.tags,
+            rightsNotice: record.rightsNotice,
+            watermarkEnabled: record.watermarkEnabled,
             publishImmediately: isCurator && publishDirectly,
           },
           user,
           isCurator
         );
+
+        if (result.action === 'updated') {
+          updatedCount += 1;
+        }
+      }
+
+      const detailParts: string[] = [];
+      if (coverPosterCount > 0) {
+        detailParts.push(
+          `${coverPosterCount} cover poster${coverPosterCount === 1 ? '' : 's'}`
+        );
+      }
+      if (linkedSidecarCount > 0) {
+        detailParts.push(`${linkedSidecarCount} paired with .md poetry`);
+      }
+      if (updatedCount > 0) {
+        detailParts.push(`${updatedCount} updated in place`);
       }
 
       onImported(
-        `Imported ${selectedFiles.length} item${selectedFiles.length === 1 ? '' : 's'} from Google Drive${
-          linkedSidecarCount > 0 ? ` (${linkedSidecarCount} paired with .md poetry)` : ''
+        `Synced ${selectedFiles.length} item${selectedFiles.length === 1 ? '' : 's'} from Google Drive${
+          detailParts.length > 0 ? ` (${detailParts.join(', ')})` : ''
         }${isCurator && publishDirectly ? ' directly to the exhibition.' : ' into the Moderation Queue.'}`
       );
       onClose();
@@ -436,10 +445,10 @@ export function DriveSyncModal({
               className="clp-h2 !text-xl"
               style={{ color: 'var(--clp-ink)' }}
             >
-              Google Drive Album &amp; Media Sync
+              Google Drive On-Demand Sync
             </h2>
             <p className="clp-muted !text-xs mt-0.5" style={{ color: 'var(--clp-muted)' }}>
-              Paste your clp-design-lab folder link or browse Drive folders to sync images and paired .md poems
+              Immediate sync for images, cover posters, and .md poems (complements the scheduled 2-hour GitHub Actions sync)
             </p>
           </div>
           <button
@@ -545,7 +554,7 @@ export function DriveSyncModal({
             </div>
 
             <p className="text-xs leading-relaxed" style={{ color: 'var(--clp-muted)' }}>
-              Paste the share link to your root <code className="clp-mono !text-[11px]">clp-design-lab</code> folder (or any subfolder like <code className="clp-mono !text-[11px]">original-creations</code>). Subfolders and matching <code className="clp-mono !text-[11px]">.md</code> poem files are scanned automatically.
+              Paste the share link to your root <code className="clp-mono !text-[11px]">clp-design-lab</code> folder (or any subfolder like <code className="clp-mono !text-[11px]">original-creations</code>). Subfolders, matching <code className="clp-mono !text-[11px]">.md</code> poem files, and <code className="clp-mono !text-[11px]">poster.*</code> / <code className="clp-mono !text-[11px]">hero-banner.*</code> cover images are detected automatically.
             </p>
           </form>
 
@@ -716,6 +725,13 @@ export function DriveSyncModal({
                     const checked = Boolean(selectedIds[file.id]);
                     const { previewUrl } = buildDriveMediaUrls(file);
                     const hasSidecar = Boolean(findMatchedSidecar(file));
+                    const detectedCover = file.mimeType.startsWith('image/')
+                      ? detectDriveCoverPoster(
+                          file.name,
+                          file.folderPath,
+                          linkedRootFolder?.name
+                        )
+                      : null;
                     return (
                       <button
                         key={file.id}
@@ -750,6 +766,16 @@ export function DriveSyncModal({
                               title={file.folderPath}
                             >
                               {file.folderPath}
+                            </div>
+                          )}
+                          {detectedCover && (
+                            <div
+                              className="inline-flex items-center gap-1 mt-1 mr-2 clp-mono !text-[10px] font-medium"
+                              style={{ color: 'var(--clp-text-accent)' }}
+                              title={`Assigned to ${detectedCover.scopeLabel} (kept separate from gallery artefacts)`}
+                            >
+                              <ImageIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              <span className="truncate">Cover · {detectedCover.scopeLabel}</span>
                             </div>
                           )}
                           {hasSidecar && (

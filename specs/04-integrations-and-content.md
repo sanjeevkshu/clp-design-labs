@@ -34,25 +34,51 @@ Share the root **`clp-design-lab`** folder as **Anyone with the link → Viewer*
 
 ```text
 clp-design-lab/
+├── poster.webp                     # Home opening cover (alias: hero-banner.*)
+├── collaborate/
+│   └── poster.webp                 # Collaborate Studio cover
 ├── imagery/
+│   ├── poster.webp                 # Imagery Domain cover
 │   ├── original-creations/
+│   │   ├── poster.webp             # Originals Category cover
 │   │   ├── monsoon-courtyard.webp
 │   │   └── monsoon-courtyard.md
 │   ├── external-artists/
+│   │   ├── poster.webp             # Guest Artists Category cover
 │   │   ├── guest-sketch-01.jpg
 │   │   └── guest-sketch-01.md
 │   └── series-<custom-name>/
 ├── storybooks/
+│   └── poster.webp                 # Story Books Domain cover
 ├── videos/
+│   ├── poster.webp                 # Videos & Live Domain cover
+│   └── live-salons/
+│       └── poster.webp             # Live Salons Category cover
 └── audios/
+    └── poster.webp                 # Audio Domain cover
 ```
 
-### Durable Drive URL Strategy
+### Cover Image IA & Fallback Rules (`src/lib/coverResolver.ts`)
+- **Recommended Canonical Filename:** `poster.<ext>` (e.g. `poster.webp`, `poster.jpg`, `poster.png`, `poster.avif`).
+- **Supported Alias:** `hero-banner.<ext>` (or `hero_banner.<ext>`). When both exist in the same scope, **`poster` takes precedence over `hero-banner`**.
+- **Strict Separation from Content Artefacts:** Cover images are tagged with `['cover-poster', 'cover-scope:<scope>', 'cover-priority:poster|hero-banner']` and automatically partitioned out of public exhibition galleries, category item counts, search results, and detail leaf navigation (`partitionCoverPosters`).
+- **Random Group Fallback:** If a Home, Domain, or Category scope does not have an explicit `poster.*` or `hero-banner.*`, `resolveCoverImage()` picks a **per-session random visual item** from that exact target group (Home → all non-cover visual works; Domain → that domain's works; Category → that category's works), falling back to the built-in static cover only when the group is empty.
+
+### Durable Drive URL Strategy & Cache Busting
 - Short-lived `thumbnailLink` URLs from Drive API expire and are **only** used for in-modal picker previews (`previewUrl`).
-- Persisted Firestore `mediaUrl` and `thumbnailUrl` use durable Drive endpoints:
-  - Images: `https://drive.google.com/thumbnail?id=<FILE_ID>&sz=w1600`
+- Persisted Firestore `mediaUrl` and `thumbnailUrl` use durable Drive endpoints with a deterministic `&v=<modifiedTimeEpoch>` query parameter whenever `modifiedTime` is present so replacing a `poster.webp` in place busts browser caches immediately:
+  - Images: `https://drive.google.com/thumbnail?id=<FILE_ID>&sz=w1600&v=<EPOCH>`
   - Video/Audio: `https://drive.google.com/file/d/<FILE_ID>/preview`
 - Single Google Drive file links pasted into `UploadComposerModal.tsx` are normalized identically via `normalizeDriveMediaUrl()`.
+
+### Dual-Mode Sync: Scheduled (GitHub Actions) + On-Demand (Collaborate Studio)
+- **Scheduled Background Sync (`.github/workflows/drive-sync.yml` → `scripts/sync-drive-to-firestore.ts`):**
+  - Runs automatically on GitHub Actions every **2 hours (`17 */2 * * *`)** — ~360 runs/month (~10–15s each, billed as ~360 min/month = ~18% of GitHub Free's 2,000 private-repo minutes; unlimited on public repos).
+  - Also supports manual one-click **`workflow_dispatch`** (with optional `dry_run` preview).
+  - Uses deterministic `drive_<fileId>` Firestore document IDs (`src/lib/driveSyncCore.ts`), performs **0 Firestore writes** for unchanged files, updates changed posters/metadata in place, and archives (`status: 'archived'`) `drive_*` docs whose files were deleted from Drive (leaving manual uploads untouched).
+  - Because the web app subscribes to Firestore in real time (`subscribeApprovedMedia`), updated posters and artworks appear live without rebuilding or redeploying the frontend.
+- **On-Demand Immediate Sync (`src/components/DriveSyncModal.tsx`):**
+  - Curators can run immediate sync anytime inside **Collaborate → Google Drive Sync** using the exact same deterministic `drive_<fileId>` upsert (`upsertDriveMediaItem`), preventing duplicates between scheduled and manual runs.
 
 ---
 
@@ -68,6 +94,8 @@ Pairing rule: Place a `.md` file in the same folder with the **same base filenam
 | `poemTitle` | `poem_title` | `poemTitle` | Falls back to leading `# Heading` in body |
 | `altText` | `alt_text`, `alt` | `altText` | WCAG description |
 | `origin` | — | `tags` (`external-artist`) | `original` (default) or `external-artist`/`guest-artist`; folder paths matching `/external\|guest\|collab/i` also auto-tag |
+| `role` | `assetRole`, `asset_role` | `tags` (`cover-poster`) | `artefact` (default) or `cover-poster` (separates cover from gallery artefacts) |
+| `coverScope` | `cover_scope`, `scope` | `tags` (`cover-scope:*`) | Explicit IA scope override (`home`, `collaborate`, `domain:imagery`, `category:imagery/original-creations`) |
 | `medium` | `mediumLabel`, `medium_label` | `mediumLabel` | Technique / craft label |
 | `year` | `yearCreated`, `year_created` | `yearCreated` | Defaults to Drive file creation year |
 | `dimensions` | `dimensionsOrDuration`, `duration` | `dimensionsOrDuration` | Auto-extracted from Drive metadata if omitted |

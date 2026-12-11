@@ -1,0 +1,54 @@
+name: Scheduled Google Drive Sync
+
+# Optimal GitHub Actions runtime schedule:
+# - Runs every 2 hours at :17 past the hour (off-minute avoids top-of-hour queue congestion).
+# - Consumes ~360 runs/month (~10-15s each, billed at 1 min = ~360 min/month, only ~18% of
+#   GitHub Free's 2,000 private-repo minutes/month; unlimited on public repos).
+# - Unchanged Drive files perform ZERO Firestore writes (diff-only upsert).
+# - Adjust frequency in one line if desired:
+#     Hourly (~720 min/mo):        "17 * * * *"
+#     Every 2 hours (~360 min/mo): "17 */2 * * *"  (recommended default)
+#     Every 6 hours (~120 min/mo): "17 */6 * * *"
+# - For immediate updates at any time, use the in-app Collaborate → Google Drive Sync modal
+#   or trigger this workflow manually via "Run workflow" below.
+
+on:
+  schedule:
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Preview changes without writing to Firestore'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clp-google-drive-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-drive:
+    name: Sync clp-design-lab Drive → Firestore
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run headless Google Drive → Firestore sync
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_DRIVE_ROOT_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_ROOT_FOLDER_ID }}
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          FIREBASE_DATABASE_ID: ${{ vars.FIREBASE_DATABASE_ID }}
+          CLP_SYNC_DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: npx --yes tsx@4 scripts/sync-drive-to-firestore.ts
