@@ -192,4 +192,110 @@ describe('Integration — ArtefactDetailView Full-Viewport & Slide-Out Overlays'
     });
     expect(screen.queryByTestId('detail-info-slideout')).not.toBeInTheDocument();
   });
+
+  it('intelligently hides Poetic Verse and Process & Notes overlays when backing data is absent', () => {
+    mockMediaMatch(true, true);
+    const minimalItem = {
+      ...STARTER_MEDIA_ITEMS[0],
+      id: 'drive_filename_only',
+      title: 'Monsoon Courtyard Ink',
+      poemTitle: '',
+      poemBody: '',
+      artistNotes: '',
+      collectionId: '',
+      dimensionsOrDuration: '',
+      tags: ['google-drive', 'image'],
+    };
+
+    render(
+      <ThemeProvider>
+        <AudioPlayerProvider>
+          <ArtefactDetailView
+            item={minimalItem}
+            siblingItems={[minimalItem]}
+            domain="imagery"
+            categoryTitle="Originals"
+            collections={STARTER_COLLECTIONS}
+            watermarkLabel="© CLP Design Labs"
+            onGoHome={vi.fn()}
+            onGoDomain={vi.fn()}
+            onBackToCategory={vi.fn()}
+            onSelectSibling={vi.fn()}
+            onNotify={vi.fn()}
+          />
+        </AudioPlayerProvider>
+      </ThemeProvider>
+    );
+
+    // Unavailable sections must be hidden instead of showing empty placeholders
+    expect(screen.queryByRole('button', { name: /Poetic Verse|Verse/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Process & Notes|Notes/i })).not.toBeInTheDocument();
+
+    // Available sections remain visible
+    const accessionBtn = screen.getByRole('button', { name: /Accession|Details/i });
+    expect(accessionBtn).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Digital Rights|Rights/i })).toBeInTheDocument();
+
+    // Pressing 'p' shortcut does not open an empty poetry overlay
+    fireEvent.keyDown(window, { key: 'p' });
+    expect(screen.queryByTestId('detail-info-slideout')).not.toBeInTheDocument();
+
+    // Opening Accession hides empty Collection & Scale/Duration rows
+    fireEvent.click(accessionBtn);
+    const panel = screen.getByTestId('detail-info-slideout');
+    expect(panel).toBeInTheDocument();
+    expect(panel).not.toHaveTextContent('Selected Archive');
+    expect(panel).not.toHaveTextContent('Scale / Duration');
+  });
+
+  it('renders category gallery cards symmetrically with uniform aspect ratio and zero col-span-2 skew', async () => {
+    mockMediaMatch(true, true);
+    const { DomainAndCategoryView } = await import('../components/DomainAndCategoryView');
+    const fourOriginals = Array.from({ length: 4 }).map((_, idx) => ({
+      ...STARTER_MEDIA_ITEMS[0],
+      id: `orig_${idx}`,
+      title: `Original Study ${idx + 1}`,
+      mediaType: 'image' as const,
+      tags: ['original'],
+    }));
+
+    render(
+      <ThemeProvider>
+        <AudioPlayerProvider>
+          <DomainAndCategoryView
+            mode="category"
+            domain="imagery"
+            categoryId="original-creations"
+            allItems={fourOriginals}
+            collections={STARTER_COLLECTIONS}
+            studioSettings={{
+              studioName: 'CLP Design Labs',
+              artistName: 'Studio Artist',
+              watermarkLabel: '© CLP Design Labs',
+              defaultThemeId: 'modern-gallery',
+              updatedBy: 'curator',
+            }}
+            onGoHome={vi.fn()}
+            onSelectDomain={vi.fn()}
+            onSelectCategory={vi.fn()}
+            onSelectDetail={vi.fn()}
+            onEnterCollaborate={vi.fn()}
+            onProtectionNotice={vi.fn()}
+          />
+        </AudioPlayerProvider>
+      </ThemeProvider>
+    );
+
+    const grid = screen.getByTestId('category-gallery-grid');
+    expect(grid.className).toContain('lg:grid-cols-3');
+    expect(grid.className).toContain('items-stretch');
+
+    // Ensure no card wrapper breaks symmetry with sm:col-span-2
+    const children = Array.from(grid.children);
+    expect(children).toHaveLength(4);
+    for (const child of children) {
+      expect(child.className).not.toContain('col-span-2');
+      expect(child.className).toContain('h-full');
+    }
+  });
 });

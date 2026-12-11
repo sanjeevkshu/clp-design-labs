@@ -9,6 +9,7 @@ interface TransparentOverlayCardProps {
   item: MediaItem;
   watermarkLabel: string;
   featured?: boolean;
+  aspectClassOverride?: string;
   onOpen: (item: MediaItem) => void;
   onProtectionNotice: (message: string) => void;
 }
@@ -21,6 +22,7 @@ export function TransparentOverlayCard({
   item,
   watermarkLabel,
   featured = false,
+  aspectClassOverride,
   onOpen,
   onProtectionNotice,
 }: TransparentOverlayCardProps) {
@@ -32,19 +34,25 @@ export function TransparentOverlayCard({
   const pageCount = item.storybookPages?.length || 0;
   const isExternal = isExternalArtistItem(item);
 
-  const aspectClass = featured
-    ? 'aspect-[16/10]'
-    : item.mediaType === 'audio'
-      ? 'aspect-square'
-      : item.mediaType === 'video' || item.mediaType === 'livestream'
-        ? 'aspect-[16/10]'
-        : item.mediaType === 'storybook'
-          ? 'aspect-[4/3]'
-          : 'aspect-[4/5]';
+  const aspectClass =
+    aspectClassOverride ||
+    (featured
+      ? 'aspect-[16/10]'
+      : item.mediaType === 'audio'
+        ? 'aspect-square'
+        : item.mediaType === 'video' || item.mediaType === 'livestream'
+          ? 'aspect-[16/10]'
+          : item.mediaType === 'storybook'
+            ? 'aspect-[4/3]'
+            : 'aspect-[4/5]');
+
+  const eyebrowParts = [isExternal ? 'Guest Artist' : 'Original', item.yearCreated?.trim()].filter(
+    Boolean
+  );
 
   return (
     <article
-      className="group relative overflow-hidden border transition-colors"
+      className="group relative h-full overflow-hidden border transition-colors"
       style={{
         borderColor: 'var(--border-hairline)',
         borderRadius: 'var(--radius-card)',
@@ -54,8 +62,12 @@ export function TransparentOverlayCard({
       <button
         type="button"
         onClick={() => onOpen(item)}
-        className="block w-full text-left cursor-pointer relative focus-visible:outline-offset-[-3px]"
-        aria-label={`Open ${item.title} by ${item.authorName}`}
+        className="block w-full h-full text-left cursor-pointer relative focus-visible:outline-offset-[-3px]"
+        aria-label={
+          item.authorName
+            ? `Open ${item.title} by ${item.authorName}`
+            : `Open ${item.title}`
+        }
       >
         <ProtectedMediaFrame
           src={previewImage}
@@ -66,7 +78,7 @@ export function TransparentOverlayCard({
           motion="interactive"
           onProtectionNotice={onProtectionNotice}
           showCornerMark={false}
-          className={`w-full ${aspectClass}`}
+          className={`w-full h-full ${aspectClass}`}
         />
 
         {/* Top subtle theme-tinted format indicator (no outline) */}
@@ -106,16 +118,16 @@ export function TransparentOverlayCard({
         <div className="absolute inset-x-0 bottom-0 w-full px-4 py-3.5 sm:px-5 sm:py-4 theme-section-overlay">
           <div className="flex items-end justify-between gap-3">
             <div className="min-w-0 flex-1 space-y-0.5">
-              <div
-                className="clp-eyebrow !text-[11px] flex flex-wrap items-center gap-x-1.5"
-                style={{
-                  color: 'var(--overlay-eyebrow)',
-                }}
-              >
-                <span>{isExternal ? 'Guest Artist' : 'Original'}</span>
-                <span aria-hidden="true">·</span>
-                <span>{item.yearCreated || '2026'}</span>
-              </div>
+              {eyebrowParts.length > 0 && (
+                <div
+                  className="clp-eyebrow !text-[11px] truncate"
+                  style={{
+                    color: 'var(--overlay-eyebrow)',
+                  }}
+                >
+                  {eyebrowParts.join(' · ')}
+                </div>
+              )}
               <h3
                 className="clp-h3 truncate"
                 style={{
@@ -124,14 +136,16 @@ export function TransparentOverlayCard({
               >
                 {item.title}
               </h3>
-              <p
-                className="clp-muted !text-[13px] truncate"
-                style={{
-                  color: 'var(--overlay-description-themed)',
-                }}
-              >
-                {item.authorName}
-              </p>
+              {item.authorName?.trim() && (
+                <p
+                  className="clp-muted !text-[13px] truncate"
+                  style={{
+                    color: 'var(--overlay-description-themed)',
+                  }}
+                >
+                  {item.authorName}
+                </p>
+              )}
             </div>
 
             <span

@@ -13,6 +13,7 @@ import {
   DEFAULT_SYNC_AUTHOR_ID,
   DEFAULT_SYNC_AUTHOR_NAME,
   fromFirestoreDocument,
+  isDriveCoverPosterFile,
   isDriveSyncedDocId,
   matchDriveSidecar,
   planDriveSyncDiff,
@@ -183,6 +184,9 @@ async function upsertFirestoreMediaDoc(
     authorName: string;
     createdAtIso: string;
     updatedAtIso: string;
+    collectionIdOverride?: string;
+    moderationNote?: string;
+    moderatedBy?: string;
   }
 ): Promise<void> {
   const url = `${baseUrl}/media_items/${encodeURIComponent(record.docId)}`;
@@ -304,18 +308,27 @@ async function run(): Promise<void> {
 
   const scannedRecords: SyncedDriveRecord[] = [];
   let pairedSidecarCount = 0;
+  let filenameInferredCount = 0;
   let coverPosterCount = 0;
 
   for (const file of scan.files) {
-    const matchedSidecar = matchDriveSidecar(file, scan.sidecars);
+    const isCoverPoster = Boolean(isDriveCoverPosterFile(file, scan.rootFolder.name));
     let parsedSidecar = {};
-    if (matchedSidecar) {
-      try {
-        const rawMd = await fetchDriveTextFile(accessToken, matchedSidecar.id);
-        parsedSidecar = parseClpMarkdownSidecar(rawMd);
-        pairedSidecarCount += 1;
-      } catch {
-        console.warn(`[CLP Drive Sync] Could not read sidecar "${matchedSidecar.name}"; continuing.`);
+
+    // Poster images and poster videos skip .md metadata sidecar lookup completely
+    if (!isCoverPoster) {
+      const matchedSidecar = matchDriveSidecar(file, scan.sidecars);
+      if (matchedSidecar) {
+        try {
+          const rawMd = await fetchDriveTextFile(accessToken, matchedSidecar.id);
+          parsedSidecar = parseClpMarkdownSidecar(rawMd);
+          pairedSidecarCount += 1;
+        } catch {
+          console.warn(`[CLP Drive Sync] Could not read sidecar "${matchedSidecar.name}"; inferring from filename.`);
+          filenameInferredCount += 1;
+        }
+      } else {
+        filenameInferredCount += 1;
       }
     }
 
@@ -337,7 +350,7 @@ async function run(): Promise<void> {
   const plan = planDriveSyncDiff(scannedRecords, existingDriveDocs, { allowArchive });
 
   console.log(
-    `[CLP Drive Sync] Diff summary — create: ${plan.toCreate.length}, update: ${plan.toUpdate.length}, archive: ${plan.toArchive.length}, unchanged: ${plan.unchanged.length} (cover posters: ${coverPosterCount}, .md paired: ${pairedSidecarCount}).`
+    `[CLP Drive Sync] Diff summary — create: ${plan.toCreate.length}, update: ${plan.toUpdate.length}, archive: ${plan.toArchive.length}, unchanged: ${plan.unchanged.length} (cover posters: ${coverPosterCount}, .md paired: ${pairedSidecarCount}, filename-inferred: ${filenameInferredCount}).`
   );
 
   const nowIso = new Date().toISOString();
@@ -358,6 +371,9 @@ async function run(): Promise<void> {
         authorName: existing.authorName || authorName,
         createdAtIso: existing.createdAt || nowIso,
         updatedAtIso: nowIso,
+        collectionIdOverride: existing.collectionId ?? '',
+        moderationNote: existing.moderationNote ?? '',
+        moderatedBy: existing.moderatedBy ?? '',
       });
     }
 
@@ -370,7 +386,7 @@ async function run(): Promise<void> {
     `### CLP Design Labs — Scheduled Google Drive Sync ${dryRun ? '(Dry Run)' : ''}`,
     '',
     `- **Root Folder:** \`${scan.rootFolder.name}\` (${scan.subfolders.length} subfolders)`,
-    `- **Scanned Assets:** ${scannedRecords.length} total (${coverPosterCount} cover posters, ${pairedSidecarCount} paired with \`.md\` poetry)`,
+    `- **Scanned Assets:** ${scannedRecords.length} total (${coverPosterCount} cover posters [skipped \`.md\`], ${pairedSidecarCount} paired with \`.md\`, ${filenameInferredCount} filename-inferred)`,
     `- **Firestore Changes:** **${plan.toCreate.length}** created · **${plan.toUpdate.length}** updated · **${plan.toArchive.length}** archived · **${plan.unchanged.length}** unchanged (0 writes)`,
   ];
   writeGitHubStepSummary(summaryLines);

@@ -1,16 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { partitionCoverPosters } from '../lib/coverResolver';
 import { buildDriveMediaUrls, type DriveMediaFile } from '../lib/drive';
 import {
   buildDriveMediaRecord,
   fromFirestoreDocument,
+  inferMetadataFromDriveFilename,
+  isDriveCoverPosterFile,
   makeDriveMediaDocId,
   matchDriveSidecar,
   planDriveSyncDiff,
   toFirestoreFields,
+  validateFirestoreFieldsParity,
   type ExistingSyncedDoc,
 } from '../lib/driveSyncCore';
+import type { MediaItem } from '../types/media';
 
 describe('Integration — Scheduled Google Drive Sync & Idempotent Diff Engine', () => {
   it('generates firestore.rules-compliant deterministic drive_* document IDs', () => {
@@ -50,6 +55,84 @@ describe('Integration — Scheduled Google Drive Sync & Idempotent Diff Engine',
       { id: 'scB', name: 'courtyard.md', mimeType: 'text/markdown', folderId: 'folderB' },
     ];
     expect(matchDriveSidecar(file, sidecars)?.id).toBe('scB');
+  });
+
+  it('detects both poster images and poster videos, excludes them from .md metadata, and separates them from content galleries', () => {
+    const imagePoster: DriveMediaFile = {
+      id: 'posterImg01',
+      name: 'poster.webp',
+      mimeType: 'image/webp',
+      folderPath: 'imagery',
+    };
+    const videoPoster: DriveMediaFile = {
+      id: 'posterVid01',
+      name: 'poster.mp4',
+      mimeType: 'video/mp4',
+      folderPath: 'videos',
+    };
+
+    expect(isDriveCoverPosterFile(imagePoster, 'clp-design-lab')?.scope).toBe('domain:imagery');
+    expect(isDriveCoverPosterFile(videoPoster, 'clp-design-lab')?.scope).toBe('domain:videos');
+
+    // Even if a sidecar payload were passed accidentally, poster records strip poems & notes
+    const videoPosterRecord = buildDriveMediaRecord({
+      file: videoPoster,
+      parsedSidecar: {
+        title: 'Should Be Ignored',
+        poemTitle: 'Should Be Ignored',
+        poemBody: 'Should Be Ignored',
+        artistNotes: 'Should Be Ignored',
+      },
+      rootFolderName: 'clp-design-lab',
+    });
+
+    expect(videoPosterRecord.isCoverPoster).toBe(true);
+    expect(videoPosterRecord.mediaType).toBe('video');
+    expect(videoPosterRecord.coverScope).toBe('domain:videos');
+    expect(videoPosterRecord.poemTitle).toBe('');
+    expect(videoPosterRecord.poemBody).toBe('');
+    expect(videoPosterRecord.artistNotes).toBe('');
+    expect(videoPosterRecord.tags).toContain('cover-poster');
+    expect(videoPosterRecord.tags).toContain('cover-scope:domain:videos');
+
+    const { contentItems, coverPosters } = partitionCoverPosters([
+      {
+        ...videoPosterRecord,
+        id: videoPosterRecord.docId,
+        authorId: 'clp_drive_sync_bot',
+        authorName: 'CLP Drive Sync',
+      } as MediaItem,
+    ]);
+    expect(contentItems).toHaveLength(0);
+    expect(coverPosters).toHaveLength(1);
+  });
+
+  it('infers rich exhibition metadata from filenames when .md sidecar is absent without inventing fake poetry or boilerplate notes', () => {
+    const file: DriveMediaFile = {
+      id: 'artFilenameOnly99',
+      name: '03_monsoon-in-the-courtyard_ink_2025_final.webp',
+      mimeType: 'image/webp',
+      folderPath: 'imagery / original-creations',
+    };
+
+    const inferred = inferMetadataFromDriveFilename(file, 'clp-design-lab');
+    expect(inferred.title).toBe('Monsoon in the Courtyard Ink');
+    expect(inferred.yearCreated).toBe('2025');
+    expect(inferred.mediumLabel).toBe('Ink Study · WEBP');
+    expect(inferred.altText).toContain('Monsoon in the Courtyard Ink');
+    expect(inferred.tags).toContain('ink');
+
+    const record = buildDriveMediaRecord({
+      file,
+      rootFolderName: 'clp-design-lab',
+    });
+    expect(record.title).toBe('Monsoon in the Courtyard Ink');
+    expect(record.yearCreated).toBe('2025');
+    expect(record.mediumLabel).toBe('Ink Study · WEBP');
+    expect(record.poemTitle).toBe('');
+    expect(record.poemBody).toBe('');
+    expect(record.artistNotes).toBe('');
+    expect(record.dimensionsOrDuration).toBe('');
   });
 
   it('plans creates, updates (poster change), archives (deleted Drive file), and skips unchanged docs with 0 writes', () => {
@@ -94,7 +177,6 @@ describe('Integration — Scheduled Google Drive Sync & Idempotent Diff Engine',
     expect(homeRecord.tags).toContain('cover-scope:home');
 
     const existingDocs: ExistingSyncedDoc[] = [
-      // Previously synced home poster with older version URL -> must be updated!
       {
         ...homeRecord,
         mediaUrl: 'https://drive.google.com/thumbnail?id=homePosterV2&sz=w1600&v=1000',
@@ -102,20 +184,17 @@ describe('Integration — Scheduled Google Drive Sync & Idempotent Diff Engine',
         authorId: 'clp_drive_sync_bot',
         createdAt: '2026-12-01T00:00:00.000Z',
       },
-      // Exact match -> must be unchanged (0 writes)
       {
         ...unchangedRecord,
         authorId: 'clp_drive_sync_bot',
         createdAt: '2026-12-01T00:00:00.000Z',
       },
-      // Old deleted poster in Drive -> must be archived!
       {
         docId: 'drive_deletedPoster99',
         externalId: 'deletedPoster99',
         title: 'Old Poster',
         status: 'approved',
       },
-      // Manually uploaded studio work (non drive_*) -> must NEVER be archived by Drive sync!
       {
         docId: 'work_manual_12345',
         title: 'Manual Upload',
@@ -133,38 +212,52 @@ describe('Integration — Scheduled Google Drive Sync & Idempotent Diff Engine',
     expect(plan.toArchive.map((d) => d.docId)).toEqual(['drive_deletedPoster99']);
   });
 
-  it('round-trips SyncedDriveRecord cleanly through Firestore REST v1 fields format', () => {
+  it('enforces Firestore schema parity and preserves curator collection/moderation fields across cross-sync updates', () => {
     const record = buildDriveMediaRecord({
       file: {
-        id: 'imageryPoster88',
-        name: 'poster.webp',
+        id: 'imageryArt88',
+        name: 'twilight-courtyard-2026.webp',
         mimeType: 'image/webp',
-        folderPath: 'imagery',
+        folderPath: 'imagery / original-creations',
         modifiedTime: '2026-12-11T08:00:00.000Z',
       },
       rootFolderName: 'clp-design-lab',
     });
 
     const fields = toFirestoreFields(record, {
-      authorId: 'clp_drive_sync_bot',
-      authorName: 'CLP Drive Sync',
-      createdAtIso: '2026-12-11T08:00:00.000Z',
+      authorId: 'curator_uid_123',
+      authorName: 'Studio Curator',
+      createdAtIso: '2026-12-01T00:00:00.000Z',
       updatedAtIso: '2026-12-11T08:00:00.000Z',
+      collectionIdOverride: 'col_monsoon_series',
+      moderationNote: 'Featured in Winter Showcase',
+      moderatedBy: 'curator_uid_123',
     });
+
+    expect(() => validateFirestoreFieldsParity(fields)).not.toThrow();
 
     const parsed = fromFirestoreDocument({
       name: `projects/test/databases/(default)/documents/media_items/${record.docId}`,
       fields,
     });
 
-    expect(parsed.docId).toBe('drive_imageryPoster88');
-    expect(parsed.tags).toEqual(record.tags);
-    expect(parsed.status).toBe('approved');
-    expect(parsed.watermarkEnabled).toBe(true);
-    expect(parsed.createdAt).toBe('2026-12-11T08:00:00.000Z');
+    expect(parsed.docId).toBe('drive_imageryArt88');
+    expect(parsed.collectionId).toBe('col_monsoon_series');
+    expect(parsed.moderationNote).toBe('Featured in Winter Showcase');
+    expect(parsed.moderatedBy).toBe('curator_uid_123');
+    expect(parsed.authorId).toBe('curator_uid_123');
+    expect(parsed.createdAt).toBe('2026-12-01T00:00:00.000Z');
+
+    // Schema validator rejects unexpected extra fields that firestore.rules would deny
+    expect(() =>
+      validateFirestoreFieldsParity({
+        ...fields,
+        rogueField: { stringValue: 'not-allowed' },
+      })
+    ).toThrow(/unexpected field/i);
   });
 
-  it('configures scheduled GitHub Actions drive-sync workflow with keyless WIF OIDC, valid expressions, least privilege, concurrency, and optimal cron', () => {
+  it('configures scheduled GitHub Actions drive-sync workflow with keyless WIF OIDC, valid expressions, least privilege, concurrency, and daily 8:00 AM IST cron', () => {
     const workflowPath = path.resolve(process.cwd(), '.github/workflows/drive-sync.yml');
     const yml = fs.readFileSync(workflowPath, 'utf8');
     expect(yml).toContain('schedule:');

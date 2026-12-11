@@ -2,6 +2,7 @@ import {
   buildCoverPosterTags,
   detectDriveCoverPoster,
   normalizeCoverScope,
+  type CoverPosterMeta,
   type CoverScope,
 } from './coverResolver';
 import {
@@ -24,6 +25,110 @@ import {
 export const DRIVE_DOC_ID_PREFIX = 'drive_';
 export const DEFAULT_SYNC_AUTHOR_ID = 'clp_drive_sync_bot';
 export const DEFAULT_SYNC_AUTHOR_NAME = 'CLP Drive Sync';
+
+const MINOR_TITLE_WORDS = new Set([
+  'a',
+  'an',
+  'and',
+  'as',
+  'at',
+  'by',
+  'for',
+  'from',
+  'in',
+  'into',
+  'nor',
+  'of',
+  'on',
+  'or',
+  'over',
+  'the',
+  'to',
+  'with',
+]);
+
+const TECHNICAL_FILENAME_TOKENS = new Set([
+  '4k',
+  '8k',
+  'hd',
+  'uhd',
+  'fhd',
+  'final',
+  'web',
+  'export',
+  'edited',
+  'master',
+  'print',
+  'draft',
+  'copy',
+  'compressed',
+  'optimized',
+  'raw',
+  'hires',
+  'highres',
+]);
+
+const MEDIUM_FILENAME_CUES: Array<{ pattern: RegExp; label: string; tag: string }> = [
+  { pattern: /\bwatercolou?r\b/i, label: 'Watercolour Study', tag: 'watercolour' },
+  { pattern: /\bink\b/i, label: 'Ink Study', tag: 'ink' },
+  { pattern: /\bcharcoal\b/i, label: 'Charcoal Drawing', tag: 'charcoal' },
+  { pattern: /\boil\b/i, label: 'Oil Study', tag: 'oil' },
+  { pattern: /\bpastel\b/i, label: 'Pastel Study', tag: 'pastel' },
+  { pattern: /\bsketch\b/i, label: 'Studio Sketch', tag: 'sketch' },
+  { pattern: /\betching\b/i, label: 'Archival Etching', tag: 'etching' },
+  { pattern: /\bprint\b/i, label: 'Archival Print', tag: 'print' },
+  { pattern: /\billustration\b/i, label: 'Editorial Illustration', tag: 'illustration' },
+  { pattern: /\bphoto(?:graph)?\b/i, label: 'Editorial Photograph', tag: 'photography' },
+  { pattern: /\bstorybook\b|\bfolio\b/i, label: 'Illustrated Storybook', tag: 'storybook' },
+  { pattern: /\brecitation\b|\bspoken\b|\bpoem\b|\bverse\b/i, label: 'Spoken Verse', tag: 'spoken-word' },
+  { pattern: /\bflute\b|\bsitar\b|\braga\b|\bambient\b|\bsoundscape\b/i, label: 'Soundscape Study', tag: 'soundscape' },
+  { pattern: /\bfilm\b|\bdocumentary\b|\breel\b|\btimelapse\b/i, label: 'Studio Film', tag: 'film' },
+];
+
+const FIRESTORE_REQUIRED_KEYS = [
+  'title',
+  'mediaType',
+  'mediaUrl',
+  'embedProvider',
+  'altText',
+  'rightsNotice',
+  'watermarkEnabled',
+  'isLiveNow',
+  'status',
+  'authorId',
+  'authorName',
+  'createdAt',
+  'updatedAt',
+] as const;
+
+const FIRESTORE_ALLOWED_KEYS = new Set<string>([
+  'title',
+  'mediaType',
+  'mediaUrl',
+  'thumbnailUrl',
+  'embedProvider',
+  'externalId',
+  'altText',
+  'collectionId',
+  'poemTitle',
+  'poemBody',
+  'artistNotes',
+  'storybookPages',
+  'mediumLabel',
+  'dimensionsOrDuration',
+  'yearCreated',
+  'tags',
+  'rightsNotice',
+  'watermarkEnabled',
+  'isLiveNow',
+  'status',
+  'authorId',
+  'authorName',
+  'moderationNote',
+  'moderatedBy',
+  'createdAt',
+  'updatedAt',
+]);
 
 export interface SyncedDriveRecord {
   docId: string;
@@ -72,6 +177,8 @@ export interface ExistingSyncedDoc {
   status?: string;
   authorId?: string;
   authorName?: string;
+  moderationNote?: string;
+  moderatedBy?: string;
   createdAt?: string;
 }
 
@@ -80,6 +187,14 @@ export interface DriveSyncPlan {
   toUpdate: Array<{ record: SyncedDriveRecord; existing: ExistingSyncedDoc }>;
   toArchive: ExistingSyncedDoc[];
   unchanged: SyncedDriveRecord[];
+}
+
+export interface InferredFilenameMetadata {
+  title: string;
+  yearCreated: string;
+  mediumLabel: string;
+  altText: string;
+  tags: string[];
 }
 
 /**
@@ -99,7 +214,25 @@ export function isDriveSyncedDocId(docId: string): boolean {
 }
 
 /**
+ * Detects whether a Google Drive file is a platform cover poster (image OR video).
+ * Poster images and poster videos are excluded from `.md` sidecar lookup and kept separate
+ * from content artefact galleries.
+ */
+export function isDriveCoverPosterFile(
+  file: Pick<DriveMediaFile, 'name' | 'mimeType' | 'folderPath'>,
+  rootFolderName?: string,
+  activeFolderName?: string
+): CoverPosterMeta | null {
+  const mediaType = inferMediaTypeFromMime(file.mimeType);
+  if (mediaType !== 'image' && mediaType !== 'video') {
+    return null;
+  }
+  return detectDriveCoverPoster(file.name, file.folderPath, rootFolderName || activeFolderName);
+}
+
+/**
  * Matches a Google Drive media file to its paired `.md` sidecar (checking same folder first).
+ * Poster images and poster videos are intentionally skipped by callers prior to sidecar lookup.
  */
 export function matchDriveSidecar(
   file: DriveMediaFile,
@@ -115,9 +248,134 @@ export function matchDriveSidecar(
   return sidecars.find((sc) => getBaseFilename(sc.name) === targetBase);
 }
 
+function toTitleCaseWord(word: string, isEdgeWord: boolean): string {
+  if (!word) return '';
+  if (/^[A-Z0-9]{2,5}$/.test(word)) return word;
+  const lower = word.toLowerCase();
+  if (!isEdgeWord && MINOR_TITLE_WORDS.has(lower)) {
+    return lower;
+  }
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
+/**
+ * Intelligently derives rich exhibition metadata from a Drive filename and folder context
+ * whenever a matching `.md` sidecar file is not provided.
+ * Never fabricates fake poetry or boilerplate artist notes so adaptive UI can respond truthfully.
+ */
+export function inferMetadataFromDriveFilename(
+  file: DriveMediaFile,
+  rootFolderName?: string,
+  activeFolderName?: string
+): InferredFilenameMetadata {
+  const mediaType = inferMediaTypeFromMime(file.mimeType);
+  const extMatch = file.name.match(/\.([a-zA-Z0-9]+)$/);
+  const extUpper = (extMatch?.[1] || file.mimeType.split('/')[1] || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+  // Strip extension and insert spaces on camelCase boundaries
+  let stem = file.name
+    .replace(/\.[^/.]+$/, '')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
+
+  // Remove leading sort index prefixes like "01-", "02_", "003 "
+  stem = stem.replace(/^\d{1,3}[\s._-]+(?=[a-zA-Z])/, '');
+
+  // Extract standalone 4-digit year (1900..2099) from filename tokens
+  let extractedYear = '';
+  const yearMatches = stem.match(/(?:^|[\s._(-])((?:19|20)\d{2})(?=$|[\s._)-])/g);
+  if (yearMatches && yearMatches.length > 0) {
+    const lastYearToken = yearMatches[yearMatches.length - 1];
+    const digits = lastYearToken.match(/(19|20)\d{2}/);
+    if (digits?.[0]) {
+      extractedYear = digits[0];
+    }
+  }
+
+  // Split into clean word tokens, filtering out extracted year and technical export suffixes
+  const rawTokens = stem
+    .replace(/[()[\]{}]/g, ' ')
+    .split(/[\s._-]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  const filteredTokens = rawTokens.filter((token) => {
+    const lower = token.toLowerCase();
+    if (extractedYear && lower === extractedYear) return false;
+    if (TECHNICAL_FILENAME_TOKENS.has(lower)) return false;
+    if (/^v\d{1,2}$/i.test(lower)) return false;
+    if (/^\d{3,4}x\d{3,4}$/i.test(lower)) return false;
+    return true;
+  });
+
+  const finalTokens = filteredTokens.length > 0 ? filteredTokens : rawTokens;
+  const title =
+    finalTokens
+      .map((word, idx) => toTitleCaseWord(word, idx === 0 || idx === finalTokens.length - 1))
+      .join(' ')
+      .trim() || 'Untitled Work';
+
+  const yearCreated =
+    extractedYear ||
+    (file.createdTime ? file.createdTime.slice(0, 4) : '') ||
+    new Date().getFullYear().toString();
+
+  // Detect medium cues from tokenized filename words or folder path (avoids `_` breaking `\b`)
+  const cueContext = `${rawTokens.join(' ')} ${(file.folderPath || '').replace(/[_-]+/g, ' ')} ${(activeFolderName || '').replace(/[_-]+/g, ' ')}`;
+  const matchedCue = MEDIUM_FILENAME_CUES.find((cue) => cue.pattern.test(cueContext));
+
+  const baseMedium = matchedCue
+    ? matchedCue.label
+    : mediaType === 'video'
+      ? 'Studio Film'
+      : mediaType === 'audio'
+        ? 'Audio Recording'
+        : mediaType === 'storybook'
+          ? 'Illustrated Storybook'
+          : 'Digital Artwork';
+
+  const mediumLabel = extUpper && extUpper.length <= 6 ? `${baseMedium} · ${extUpper}` : baseMedium;
+
+  // Derive clean folder context label for altText (skipping root folder name)
+  const folderParts = (file.folderPath || '')
+    .split(/[\\/]/)
+    .map((p) => p.trim())
+    .filter(
+      (p) =>
+        Boolean(p) &&
+        p.toLowerCase() !== (rootFolderName || '').toLowerCase() &&
+        p.toLowerCase() !== 'clp-design-lab' &&
+        p.toLowerCase() !== 'clp-design-labs'
+    );
+  const contextLabel = folderParts
+    .map((seg) =>
+      seg
+        .split(/[\s_-]+/)
+        .map((w, i, arr) => toTitleCaseWord(w, i === 0 || i === arr.length - 1))
+        .join(' ')
+    )
+    .join(' / ');
+
+  const altText = contextLabel
+    ? `${title} — ${baseMedium} in ${contextLabel}`
+    : `${title} — ${baseMedium}`;
+
+  const inferredTags: string[] = [];
+  if (matchedCue) inferredTags.push(matchedCue.tag);
+
+  return {
+    title,
+    yearCreated,
+    mediumLabel,
+    altText,
+    tags: inferredTags,
+  };
+}
+
 /**
  * Converts a scanned Google Drive file + optional parsed `.md` sidecar into a fully validated
- * Firestore-compliant media record (separating cover posters from gallery artefacts automatically).
+ * Firestore-compliant media record (separating cover posters — both image and video — from
+ * gallery artefacts automatically).
  */
 export function buildDriveMediaRecord(params: {
   file: DriveMediaFile;
@@ -140,68 +398,75 @@ export function buildDriveMediaRecord(params: {
 
   const inferredMediaType = inferMediaTypeFromMime(file.mimeType);
   const { mediaUrl, thumbnailUrl } = buildDriveMediaUrls(file);
-  const fallbackTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
-  const fallbackYear = file.createdTime
-    ? file.createdTime.slice(0, 4)
-    : new Date().getFullYear().toString();
 
   const pathContext = `${file.folderPath || ''} ${activeFolderName || ''}`;
   const folderSuggestsExternal = /external|guest|collab/i.test(pathContext);
 
-  const detectedCover =
-    inferredMediaType === 'image'
-      ? detectDriveCoverPoster(file.name, file.folderPath, rootFolderName || activeFolderName)
-      : null;
-  const sidecarScope = normalizeCoverScope(parsedSidecar.coverScope);
+  const detectedCover = isDriveCoverPosterFile(file, rootFolderName, activeFolderName);
+  const effectiveSidecar: ParsedSidecarMetadata = detectedCover ? {} : parsedSidecar;
+  const sidecarScope = detectedCover ? null : normalizeCoverScope(effectiveSidecar.coverScope);
   const isCoverPoster =
-    inferredMediaType === 'image' &&
-    (Boolean(detectedCover) || parsedSidecar.role === 'cover-poster' || Boolean(sidecarScope));
+    Boolean(detectedCover) ||
+    ((inferredMediaType === 'image' || inferredMediaType === 'video') &&
+      (effectiveSidecar.role === 'cover-poster' || Boolean(sidecarScope)));
 
   const resolvedScope: CoverScope | null = isCoverPoster
-    ? sidecarScope || detectedCover?.scope || 'home'
+    ? detectedCover?.scope || sidecarScope || 'home'
     : null;
   const resolvedPriority = detectedCover?.priority || 'poster';
 
-  const rawTags = isCoverPoster && resolvedScope
-    ? buildCoverPosterTags(resolvedScope, resolvedPriority, [
-        ...(parsedSidecar.tags || []),
-        'google-drive',
-      ])
-    : Array.from(
-        new Set([
-          ...(parsedSidecar.tags || []),
-          'google-drive',
-          inferredMediaType,
-          ...(parsedSidecar.origin === 'external-artist' || folderSuggestsExternal
-            ? ['external-artist']
-            : []),
-        ])
-      );
+  const inferred = inferMetadataFromDriveFilename(file, rootFolderName, activeFolderName);
+
+  const rawTags =
+    isCoverPoster && resolvedScope
+      ? buildCoverPosterTags(resolvedScope, resolvedPriority, ['google-drive'])
+      : Array.from(
+          new Set([
+            ...(effectiveSidecar.tags || []),
+            ...inferred.tags,
+            'google-drive',
+            inferredMediaType,
+            ...(effectiveSidecar.origin === 'external-artist' || folderSuggestsExternal
+              ? ['external-artist']
+              : []),
+          ])
+        );
 
   const cleanedTags = rawTags
     .map((t) => sanitizeString(t, 40))
     .filter(Boolean)
     .slice(0, FIELD_LIMITS.tagsMax);
 
-  const rawTitle =
-    parsedSidecar.title ||
-    (isCoverPoster && detectedCover
-      ? `Cover Poster — ${detectedCover.scopeLabel}`
-      : fallbackTitle || file.name);
+  const rawTitle = isCoverPoster
+    ? `Cover Poster — ${detectedCover?.scopeLabel || resolvedScope || 'Home'}`
+    : effectiveSidecar.title || inferred.title;
 
   const title = sanitizeString(rawTitle, FIELD_LIMITS.titleMax) || 'Untitled Work';
 
-  const rawAlt =
-    parsedSidecar.altText ||
-    file.description ||
-    (isCoverPoster && detectedCover
-      ? `${detectedCover.scopeLabel} cover image synced from Google Drive`
-      : `${title} imported from Google Drive archive`);
+  const rawAlt = isCoverPoster
+    ? `${detectedCover?.scopeLabel || resolvedScope || 'Home'} cover ${inferredMediaType === 'video' ? 'video' : 'image'}`
+    : effectiveSidecar.altText || file.description || inferred.altText;
 
   const altText =
     sanitizeString(rawAlt, FIELD_LIMITS.altTextMax).length >= FIELD_LIMITS.altTextMin
       ? sanitizeString(rawAlt, FIELD_LIMITS.altTextMax)
       : `Artwork titled ${title}`.slice(0, FIELD_LIMITS.altTextMax);
+
+  const resolvedArtistNotes = isCoverPoster
+    ? ''
+    : sanitizeString(
+        effectiveSidecar.artistNotes || file.description || '',
+        FIELD_LIMITS.artistNotesMax
+      );
+
+  const resolvedMedium = isCoverPoster
+    ? inferredMediaType === 'video'
+      ? 'Platform Cover Video'
+      : 'Platform Cover Poster'
+    : sanitizeString(
+        effectiveSidecar.mediumLabel || inferred.mediumLabel,
+        FIELD_LIMITS.mediumLabelMax
+      );
 
   return {
     docId: makeDriveMediaDocId(file.id),
@@ -209,46 +474,36 @@ export function buildDriveMediaRecord(params: {
     isCoverPoster,
     coverScope: resolvedScope,
     title,
-    mediaType: isCoverPoster ? 'image' : inferredMediaType,
+    mediaType: inferredMediaType,
     mediaUrl: sanitizeString(mediaUrl, FIELD_LIMITS.mediaUrlMax),
     thumbnailUrl: sanitizeString(thumbnailUrl, FIELD_LIMITS.thumbnailUrlMax),
     embedProvider: 'google_drive',
     altText,
     collectionId: isCoverPoster ? '' : sanitizeString(collectionId, FIELD_LIMITS.collectionIdMax),
-    poemTitle: sanitizeString(parsedSidecar.poemTitle || '', FIELD_LIMITS.poemTitleMax),
-    poemBody: sanitizeString(
-      parsedSidecar.poemBody || (isCoverPoster ? '' : fallbackPoemNote),
-      FIELD_LIMITS.poemBodyMax
-    ),
-    artistNotes: sanitizeString(
-      parsedSidecar.artistNotes ||
-        file.description ||
-        (isCoverPoster
-          ? 'Platform cover poster synced from Google Drive.'
-          : 'Synced via Google Drive Archive.'),
-      FIELD_LIMITS.artistNotesMax
-    ),
+    poemTitle: isCoverPoster
+      ? ''
+      : sanitizeString(effectiveSidecar.poemTitle || '', FIELD_LIMITS.poemTitleMax),
+    poemBody: isCoverPoster
+      ? ''
+      : sanitizeString(effectiveSidecar.poemBody || fallbackPoemNote, FIELD_LIMITS.poemBodyMax),
+    artistNotes: resolvedArtistNotes,
     storybookPages: [],
-    mediumLabel: sanitizeString(
-      parsedSidecar.mediumLabel ||
-        (isCoverPoster
-          ? 'Platform Cover Poster'
-          : `Google Drive · ${file.mimeType.split('/')[1]?.toUpperCase() || 'Media'}`),
-      FIELD_LIMITS.mediumLabelMax
-    ),
+    mediumLabel: resolvedMedium,
     dimensionsOrDuration: sanitizeString(
-      parsedSidecar.dimensionsOrDuration || formatDriveDimensions(file),
+      effectiveSidecar.dimensionsOrDuration || formatDriveDimensions(file),
       FIELD_LIMITS.dimensionsMax
     ),
     yearCreated: sanitizeString(
-      parsedSidecar.yearCreated || fallbackYear,
+      effectiveSidecar.yearCreated || inferred.yearCreated,
       FIELD_LIMITS.yearCreatedMax
     ),
     tags: cleanedTags,
     rightsNotice:
-      sanitizeString(parsedSidecar.rightsNotice || RIGHTS_PRESETS[0], FIELD_LIMITS.rightsNoticeMax) ||
-      RIGHTS_PRESETS[0],
-    watermarkEnabled: parsedSidecar.watermarkEnabled ?? true,
+      sanitizeString(
+        effectiveSidecar.rightsNotice || RIGHTS_PRESETS[0],
+        FIELD_LIMITS.rightsNoticeMax
+      ) || RIGHTS_PRESETS[0],
+    watermarkEnabled: effectiveSidecar.watermarkEnabled ?? true,
     isLiveNow: false,
     status,
   };
@@ -335,7 +590,7 @@ export function planDriveSyncDiff(
 }
 
 // =============================================================================
-// Lightweight Firestore REST v1 Value Converters (Zero external SDK needed)
+// Lightweight Firestore REST v1 Value Converters & Schema Integrity Guard
 // =============================================================================
 
 export type FirestoreRestValue =
@@ -346,6 +601,46 @@ export type FirestoreRestValue =
   | { arrayValue: { values?: FirestoreRestValue[] } }
   | { mapValue: { fields?: Record<string, FirestoreRestValue> } };
 
+/**
+ * Validates that a Firestore REST v1 payload matches `firestore.rules` (`isValidMediaItem`)
+ * and `firebase-blueprint.json` verbatim so GitHub Actions sync can never corrupt the data model.
+ */
+export function validateFirestoreFieldsParity(
+  fields: Record<string, FirestoreRestValue>
+): void {
+  const keys = Object.keys(fields);
+  for (const required of FIRESTORE_REQUIRED_KEYS) {
+    if (!(required in fields)) {
+      throw new Error(`Firestore schema violation: missing required field "${required}".`);
+    }
+  }
+  for (const key of keys) {
+    if (!FIRESTORE_ALLOWED_KEYS.has(key)) {
+      throw new Error(`Firestore schema violation: unexpected field "${key}".`);
+    }
+  }
+
+  const title = readString(fields.title);
+  if (title.length < 1 || title.length > FIELD_LIMITS.titleMax) {
+    throw new Error(`Firestore schema violation: title length (${title.length}) out of bounds.`);
+  }
+  const altText = readString(fields.altText);
+  if (altText.length < FIELD_LIMITS.altTextMin || altText.length > FIELD_LIMITS.altTextMax) {
+    throw new Error(`Firestore schema violation: altText length (${altText.length}) out of bounds.`);
+  }
+  const authorId = readString(fields.authorId);
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(authorId)) {
+    throw new Error(`Firestore schema violation: invalid authorId "${authorId}".`);
+  }
+  const tags = readStringArray(fields.tags);
+  if (tags.length > FIELD_LIMITS.tagsMax) {
+    throw new Error(`Firestore schema violation: tags count (${tags.length}) exceeds limit.`);
+  }
+  if (!readTimestamp(fields.createdAt) || !readTimestamp(fields.updatedAt)) {
+    throw new Error('Firestore schema violation: createdAt and updatedAt must be timestamps.');
+  }
+}
+
 export function toFirestoreFields(
   record: SyncedDriveRecord,
   meta: {
@@ -353,9 +648,19 @@ export function toFirestoreFields(
     authorName: string;
     createdAtIso: string;
     updatedAtIso: string;
+    collectionIdOverride?: string;
+    moderationNote?: string;
+    moderatedBy?: string;
   }
 ): Record<string, FirestoreRestValue> {
-  return {
+  const resolvedCollectionId = record.isCoverPoster
+    ? ''
+    : sanitizeString(
+        meta.collectionIdOverride !== undefined ? meta.collectionIdOverride : record.collectionId,
+        FIELD_LIMITS.collectionIdMax
+      );
+
+  const fields: Record<string, FirestoreRestValue> = {
     title: { stringValue: record.title },
     mediaType: { stringValue: record.mediaType },
     mediaUrl: { stringValue: record.mediaUrl },
@@ -363,7 +668,7 @@ export function toFirestoreFields(
     embedProvider: { stringValue: record.embedProvider },
     externalId: { stringValue: record.externalId },
     altText: { stringValue: record.altText },
-    collectionId: { stringValue: record.collectionId },
+    collectionId: { stringValue: resolvedCollectionId },
     poemTitle: { stringValue: record.poemTitle },
     poemBody: { stringValue: record.poemBody },
     artistNotes: { stringValue: record.artistNotes },
@@ -380,15 +685,27 @@ export function toFirestoreFields(
     watermarkEnabled: { booleanValue: record.watermarkEnabled },
     isLiveNow: { booleanValue: record.isLiveNow },
     status: { stringValue: record.status },
-    authorId: { stringValue: sanitizeString(meta.authorId, 128) || DEFAULT_SYNC_AUTHOR_ID },
-    authorName: {
-      stringValue: sanitizeString(meta.authorName, FIELD_LIMITS.authorNameMax) || DEFAULT_SYNC_AUTHOR_NAME,
+    authorId: {
+      stringValue:
+        sanitizeString(meta.authorId, 128).replace(/[^a-zA-Z0-9_-]/g, '') ||
+        DEFAULT_SYNC_AUTHOR_ID,
     },
-    moderationNote: { stringValue: '' },
-    moderatedBy: { stringValue: '' },
+    authorName: {
+      stringValue:
+        sanitizeString(meta.authorName, FIELD_LIMITS.authorNameMax) || DEFAULT_SYNC_AUTHOR_NAME,
+    },
+    moderationNote: {
+      stringValue: sanitizeString(meta.moderationNote || '', FIELD_LIMITS.moderationNoteMax),
+    },
+    moderatedBy: {
+      stringValue: sanitizeString(meta.moderatedBy || '', 128),
+    },
     createdAt: { timestampValue: meta.createdAtIso },
     updatedAt: { timestampValue: meta.updatedAtIso },
   };
+
+  validateFirestoreFieldsParity(fields);
+  return fields;
 }
 
 function readString(field?: FirestoreRestValue): string {
@@ -437,6 +754,8 @@ export function fromFirestoreDocument(doc: {
     status: readString(f.status),
     authorId: readString(f.authorId),
     authorName: readString(f.authorName),
+    moderationNote: readString(f.moderationNote),
+    moderatedBy: readString(f.moderatedBy),
     createdAt: readTimestamp(f.createdAt),
   };
 }

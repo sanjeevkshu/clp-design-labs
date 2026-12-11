@@ -550,7 +550,7 @@ export function formatDriveDimensions(file: DriveMediaFile): string {
     if (mb >= 1) return `${mb.toFixed(1)} MB`;
     return `${Math.max(1, Math.round(Number(file.size) / 1024))} KB`;
   }
-  return 'Synced from Drive';
+  return '';
 }
 
 export function buildDriveMediaUrls(file: DriveMediaFile): {

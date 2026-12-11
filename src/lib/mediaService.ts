@@ -213,7 +213,7 @@ export async function fetchPublicCollections(): Promise<MediaCollection[]> {
     const q = query(
       collection(db, path),
       where('visibility', '==', 'public'),
-      limit(40)
+      limit(100)
     );
     const snap = await getDocs(q);
     return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MediaCollection, 'id'>) }));
@@ -258,7 +258,7 @@ export function subscribeApprovedMedia(
   onError: (err: Error) => void
 ): Unsubscribe {
   const path = 'media_items';
-  const q = query(collection(db, path), where('status', '==', 'approved'), limit(60));
+  const q = query(collection(db, path), where('status', '==', 'approved'), limit(250));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -367,35 +367,52 @@ export async function upsertDriveMediaItem(
   input: MediaSubmissionInput,
   user: User,
   isCurator: boolean
-): Promise<{ id: string; action: 'created' | 'updated' }> {
+): Promise<{ id: string; action: 'created' | 'updated' | 'unchanged' }> {
   const safeId = docId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
   const path = `media_items/${safeId}`;
   const ref = doc(db, 'media_items', safeId);
   const status: ModerationStatus = isCurator && input.publishImmediately ? 'approved' : 'pending';
 
   try {
-    let exists = false;
+    let existingData: Partial<MediaItem> | null = null;
     try {
       const snap = await getDoc(ref);
-      exists = snap.exists();
+      if (snap.exists()) {
+        existingData = snap.data() as Partial<MediaItem>;
+      }
     } catch {
-      // Non-curators may not have read access to another author's doc; fall through to create a new submission
-      exists = false;
+      // Non-curators may not have read access to another author's unapproved doc
+      existingData = null;
     }
 
-    if (exists && isCurator) {
-      const updatePayload = buildValidatedPayload(
-        input,
-        user.uid,
-        user.displayName || user.email?.split('@')[0] || 'Contributor',
-        status,
-        false
-      );
-      await updateDoc(ref, updatePayload);
-      return { id: safeId, action: 'updated' };
+    if (existingData) {
+      const isOwnEditableSubmission =
+        existingData.authorId === user.uid &&
+        (existingData.status === 'pending' || existingData.status === 'revision_requested');
+
+      if (isCurator || isOwnEditableSubmission) {
+        const mergedInput: MediaSubmissionInput = {
+          ...input,
+          collectionId:
+            input.collectionId !== undefined && input.collectionId !== ''
+              ? input.collectionId
+              : existingData.collectionId || '',
+        };
+        const updatePayload = buildValidatedPayload(
+          mergedInput,
+          user.uid,
+          user.displayName || user.email?.split('@')[0] || 'Contributor',
+          isCurator ? status : 'pending',
+          false
+        );
+        await updateDoc(ref, updatePayload);
+        return { id: safeId, action: 'updated' };
+      }
+
+      // Already synced and locked (e.g. approved by curator or GitHub Actions) — never duplicate!
+      return { id: safeId, action: 'unchanged' };
     }
 
-    const targetId = exists ? makeDocId('work') : safeId;
     const createPayload = buildValidatedPayload(
       input,
       user.uid,
@@ -403,8 +420,8 @@ export async function upsertDriveMediaItem(
       status,
       true
     );
-    await setDoc(doc(db, 'media_items', targetId), createPayload);
-    return { id: targetId, action: 'created' };
+    await setDoc(ref, createPayload);
+    return { id: safeId, action: 'created' };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

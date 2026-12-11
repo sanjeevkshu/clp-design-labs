@@ -780,24 +780,42 @@ export function DomainAndCategoryView({
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredCategoryItems.map((item, idx) => (
+          (() => {
+            const galleryAspectClass =
+              domain === 'audios'
+                ? 'aspect-square'
+                : domain === 'videos'
+                  ? 'aspect-[16/10]'
+                  : domain === 'storybooks'
+                    ? 'aspect-[4/3]'
+                    : 'aspect-[4/5]';
+
+            const gridColsClass =
+              filteredCategoryItems.length === 1
+                ? 'grid-cols-1 max-w-xl mx-auto'
+                : filteredCategoryItems.length === 2
+                  ? 'grid-cols-1 sm:grid-cols-2 max-w-4xl mx-auto'
+                  : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+
+            return (
               <div
-                key={item.id}
-                className={
-                  idx === 0 && filteredCategoryItems.length >= 4 ? 'sm:col-span-2' : ''
-                }
+                data-testid="category-gallery-grid"
+                className={`grid ${gridColsClass} gap-6 items-stretch`}
               >
-                <TransparentOverlayCard
-                  item={item}
-                  watermarkLabel={studioSettings.watermarkLabel}
-                  featured={idx === 0 && filteredCategoryItems.length >= 4}
-                  onOpen={(target) => onSelectDetail(domain, activeCategory.id, target.id)}
-                  onProtectionNotice={onProtectionNotice}
-                />
+                {filteredCategoryItems.map((item) => (
+                  <div key={item.id} className="h-full">
+                    <TransparentOverlayCard
+                      item={item}
+                      watermarkLabel={studioSettings.watermarkLabel}
+                      aspectClassOverride={galleryAspectClass}
+                      onOpen={(target) => onSelectDetail(domain, activeCategory.id, target.id)}
+                      onProtectionNotice={onProtectionNotice}
+                    />
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            );
+          })()
         )}
       </section>
     </div>

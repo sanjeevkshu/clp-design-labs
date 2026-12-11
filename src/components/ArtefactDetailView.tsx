@@ -42,6 +42,117 @@ export const OVERLAY_AUTO_CLOSE_MS = 3500;
 /** Idle auto-close duration (ms) if hovered on trigger without moving into panel */
 export const OVERLAY_IDLE_CLOSE_MS = 7500;
 
+const SYSTEM_INTERNAL_TAGS = new Set([
+  'google-drive',
+  'cover-poster',
+  'image',
+  'video',
+  'audio',
+  'storybook',
+  'livestream',
+  'external-artist',
+  'original',
+]);
+
+const LEGACY_BOILERPLATE_NOTES = new Set([
+  'synced via google drive archive.',
+  'platform cover poster synced from google drive.',
+]);
+
+/**
+ * Strips internal system/sync routing tags so only meaningful curatorial keywords are displayed.
+ */
+export function getDisplayTags(tags?: string[]): string[] {
+  if (!tags || tags.length === 0) return [];
+  return tags
+    .map((t) => t.trim())
+    .filter((t) => {
+      if (!t) return false;
+      const lower = t.toLowerCase();
+      if (SYSTEM_INTERNAL_TAGS.has(lower)) return false;
+      if (lower.startsWith('cover-scope:') || lower.startsWith('cover-priority:')) return false;
+      return true;
+    });
+}
+
+export interface ArtefactInfoAvailability {
+  availableIds: Exclude<InfoOverlayCategory, null>[];
+  hasPoetry: boolean;
+  hasProcess: boolean;
+  hasAccession: boolean;
+  hasRights: boolean;
+  cleanNotes: string;
+  displayTags: string[];
+  accessionRows: Array<{ label: string; value: string; mono?: boolean }>;
+}
+
+/**
+ * Computes which detail-view information overlays and accession rows have real data for an artefact,
+ * enabling adaptive UI controls that appear only when backing information is available.
+ */
+export function getAvailableInfoOverlays(
+  item: MediaItem,
+  collections: MediaCollection[]
+): ArtefactInfoAvailability {
+  const hasPoetry = Boolean(item.poemBody?.trim() || item.poemTitle?.trim());
+
+  const rawNotes = (item.artistNotes || '').trim();
+  const cleanNotes = LEGACY_BOILERPLATE_NOTES.has(rawNotes.toLowerCase()) ? '' : rawNotes;
+  const hasProcess = Boolean(cleanNotes);
+
+  const displayTags = getDisplayTags(item.tags);
+  const matchedCollectionTitle = item.collectionId
+    ? collections.find((c) => c.id === item.collectionId)?.title?.trim() || ''
+    : '';
+  const isExternal = isExternalArtistItem(item);
+
+  const accessionRows: Array<{ label: string; value: string; mono?: boolean }> = [];
+  if (item.authorName?.trim()) {
+    accessionRows.push({ label: 'Artist', value: item.authorName.trim() });
+  }
+  accessionRows.push({
+    label: 'Provenance',
+    value: isExternal ? 'Guest Artist' : 'Original',
+  });
+  if (matchedCollectionTitle) {
+    accessionRows.push({ label: 'Collection', value: matchedCollectionTitle });
+  }
+  const mediumValue = (item.mediumLabel || '').trim() || MEDIA_TYPE_LABELS[item.mediaType];
+  if (mediumValue) {
+    accessionRows.push({ label: 'Medium', value: mediumValue });
+  }
+  const dimValue = (item.dimensionsOrDuration || '').trim();
+  if (dimValue && dimValue.toLowerCase() !== 'synced from drive') {
+    accessionRows.push({ label: 'Scale / Duration', value: dimValue, mono: true });
+  }
+  if (item.yearCreated?.trim()) {
+    accessionRows.push({ label: 'Year', value: item.yearCreated.trim(), mono: true });
+  }
+  if (displayTags.length > 0) {
+    accessionRows.push({ label: 'Keywords', value: displayTags.join(' · '), mono: true });
+  }
+
+  const hasAccession = accessionRows.length > 0;
+  const hasRights = Boolean(item.rightsNotice?.trim());
+
+  const availableIds: Exclude<InfoOverlayCategory, null>[] = [];
+  if (hasPoetry) availableIds.push('poetry');
+  if (hasProcess) availableIds.push('process');
+  if (hasAccession) availableIds.push('accession');
+  if (hasRights) availableIds.push('rights');
+
+  return {
+    availableIds,
+    hasPoetry,
+    hasProcess,
+    hasAccession,
+    hasRights,
+    cleanNotes,
+    displayTags,
+    accessionRows,
+  };
+}
+
 interface ArtefactDetailViewProps {
   item: MediaItem;
   siblingItems: MediaItem[];
@@ -204,6 +315,14 @@ export function ArtefactDetailView({
     }
   }, [activeIdx, onSelectSibling, pageIndex, pages, siblingItems]);
 
+  const infoAvailability = getAvailableInfoOverlays(item, collections);
+
+  useEffect(() => {
+    if (activeInfoBox && !infoAvailability.availableIds.includes(activeInfoBox)) {
+      closeOverlayExplicit();
+    }
+  }, [activeInfoBox, closeOverlayExplicit, infoAvailability.availableIds]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -216,7 +335,7 @@ export function ArtefactDetailView({
         handleNext();
       } else if (e.key === 'ArrowLeft') {
         handlePrev();
-      } else if (e.key.toLowerCase() === 'p') {
+      } else if (e.key.toLowerCase() === 'p' && infoAvailability.hasPoetry) {
         clearAutoCloseTimer();
         setActiveInfoBox((prev) => (prev === 'poetry' ? null : 'poetry'));
       } else if (e.key.toLowerCase() === 'z' && item.mediaType === 'image') {
@@ -231,13 +350,11 @@ export function ArtefactDetailView({
     closeOverlayExplicit,
     handleNext,
     handlePrev,
+    infoAvailability.hasPoetry,
     item.mediaType,
     onBackToCategory,
   ]);
 
-  const collectionTitle =
-    collections.find((c) => c.id === item.collectionId)?.title || 'Selected Archive';
-  const isExternal = isExternalArtistItem(item);
   const embedUrl =
     item.mediaType === 'video' || item.mediaType === 'livestream'
       ? extractEmbedUrl(item.mediaUrl, item.embedProvider)
@@ -328,12 +445,13 @@ export function ArtefactDetailView({
     }
   };
 
-  const infoTabs: { id: Exclude<InfoOverlayCategory, null>; label: string; shortLabel: string; icon: React.ReactNode }[] = [
+  const allInfoTabs: { id: Exclude<InfoOverlayCategory, null>; label: string; shortLabel: string; icon: React.ReactNode }[] = [
     { id: 'poetry', label: 'Poetic Verse', shortLabel: 'Verse', icon: <Feather className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'process', label: 'Process & Notes', shortLabel: 'Notes', icon: <BookOpen className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'accession', label: 'Accession', shortLabel: 'Details', icon: <Info className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'rights', label: 'Digital Rights', shortLabel: 'Rights', icon: <Shield className="w-3.5 h-3.5" aria-hidden="true" /> },
   ];
+  const infoTabs = allInfoTabs.filter((tab) => infoAvailability.availableIds.includes(tab.id));
 
   const displayBackdrop = currentPage?.imageUrl || item.thumbnailUrl || item.mediaUrl;
   const hasPrevNext = siblingItems.length > 1 || Boolean(pages && pages.length > 1);
@@ -867,45 +985,47 @@ export function ArtefactDetailView({
               </button>
             </div>
 
-            {/* Mobile & Tablet Inline Quick-Switch Tabs inside Sheet */}
-            <div
-              className="lg:hidden px-3 py-2 border-b flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0"
-              style={{ borderColor: 'var(--border-hairline)' }}
-              role="tablist"
-              aria-label="Switch artefact information panel"
-            >
-              {infoTabs.map((tab) => {
-                const selected = activeInfoBox === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() => setActiveInfoBox(tab.id)}
-                    className="min-h-[36px] px-3 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                    style={{
-                      backgroundColor: selected ? 'var(--accent)' : 'var(--bg-surface)',
-                      color: selected ? 'var(--accent-contrast)' : 'var(--text-primary)',
-                      borderRadius: 'var(--radius-control)',
-                    }}
-                  >
-                    <span style={{ color: selected ? 'var(--accent-contrast)' : 'var(--clp-text-accent)' }}>
-                      {tab.icon}
-                    </span>
-                    <span>{tab.shortLabel}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {/* Mobile & Tablet Inline Quick-Switch Tabs inside Sheet (only when multiple panels exist) */}
+            {infoTabs.length > 1 && (
+              <div
+                className="lg:hidden px-3 py-2 border-b flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0"
+                style={{ borderColor: 'var(--border-hairline)' }}
+                role="tablist"
+                aria-label="Switch artefact information panel"
+              >
+                {infoTabs.map((tab) => {
+                  const selected = activeInfoBox === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setActiveInfoBox(tab.id)}
+                      className="min-h-[36px] px-3 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                      style={{
+                        backgroundColor: selected ? 'var(--accent)' : 'var(--bg-surface)',
+                        color: selected ? 'var(--accent-contrast)' : 'var(--text-primary)',
+                        borderRadius: 'var(--radius-control)',
+                      }}
+                    >
+                      <span style={{ color: selected ? 'var(--accent-contrast)' : 'var(--clp-text-accent)' }}>
+                        {tab.icon}
+                      </span>
+                      <span>{tab.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
-              {activeInfoBox === 'poetry' && (
+              {activeInfoBox === 'poetry' && infoAvailability.hasPoetry && (
                 <>
                   <h3 className="clp-display !text-2xl" style={{ color: 'var(--clp-ink)' }}>
-                    {item.poemTitle || item.title}
+                    {item.poemTitle?.trim() || item.title}
                   </h3>
-                  {item.poemBody ? (
+                  {item.poemBody?.trim() && (
                     <blockquote
                       className={`clp-quote whitespace-pre-line ${
                         largePoetryText ? '!text-xl !leading-loose' : '!text-base !leading-[1.8]'
@@ -914,74 +1034,52 @@ export function ArtefactDetailView({
                     >
                       {item.poemBody}
                     </blockquote>
-                  ) : (
-                    <p className="clp-muted" style={{ color: 'var(--clp-muted)' }}>
-                      No poetic writeup attached to this piece yet.
-                    </p>
                   )}
                 </>
               )}
 
-              {activeInfoBox === 'process' && (
+              {activeInfoBox === 'process' && infoAvailability.hasProcess && (
                 <>
                   <h3 className="clp-h3" style={{ color: 'var(--clp-ink)' }}>
                     Craft, Materials &amp; Story
                   </h3>
-                  <p className="clp-body" style={{ color: 'var(--clp-ink)' }}>
-                    {item.artistNotes ||
-                      'Created inside the studio archive with curated material fidelity.'}
+                  <p className="clp-body whitespace-pre-line" style={{ color: 'var(--clp-ink)' }}>
+                    {infoAvailability.cleanNotes}
                   </p>
-                  {item.tags && item.tags.length > 0 && (
+                  {infoAvailability.displayTags.length > 0 && (
                     <div
                       className="pt-2 border-t clp-mono !text-xs"
                       style={{ borderColor: 'var(--border-hairline)', color: 'var(--clp-muted)' }}
                     >
-                      Keywords: {item.tags.join(' · ')}
+                      Keywords: {infoAvailability.displayTags.join(' · ')}
                     </div>
                   )}
                 </>
               )}
 
-              {activeInfoBox === 'accession' && (
+              {activeInfoBox === 'accession' && infoAvailability.hasAccession && (
                 <dl className="divide-y text-sm" style={{ borderColor: 'var(--border-hairline)' }}>
-                  <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
-                    <dt style={{ color: 'var(--text-muted)' }}>Artist</dt>
-                    <dd className="font-medium text-right" style={{ color: 'var(--text-primary)' }}>{item.authorName}</dd>
-                  </div>
-                  <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
-                    <dt style={{ color: 'var(--text-muted)' }}>Provenance</dt>
-                    <dd className="text-right" style={{ color: 'var(--text-primary)' }}>
-                      {isExternal ? 'Guest Artist' : 'Original'}
-                    </dd>
-                  </div>
-                  <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
-                    <dt style={{ color: 'var(--text-muted)' }}>Collection</dt>
-                    <dd className="text-right" style={{ color: 'var(--text-primary)' }}>{collectionTitle}</dd>
-                  </div>
-                  <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
-                    <dt style={{ color: 'var(--text-muted)' }}>Medium</dt>
-                    <dd className="text-right" style={{ color: 'var(--text-primary)' }}>
-                      {item.mediumLabel || MEDIA_TYPE_LABELS[item.mediaType]}
-                    </dd>
-                  </div>
-                  {item.dimensionsOrDuration && (
-                    <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
-                      <dt style={{ color: 'var(--text-muted)' }}>Scale / Duration</dt>
-                      <dd className="font-mono-tabular text-right" style={{ color: 'var(--text-primary)' }}>
-                        {item.dimensionsOrDuration}
+                  {infoAvailability.accessionRows.map((row) => (
+                    <div
+                      key={row.label}
+                      className="py-2 flex justify-between gap-4"
+                      style={{ borderColor: 'var(--border-hairline)' }}
+                    >
+                      <dt className="shrink-0" style={{ color: 'var(--text-muted)' }}>
+                        {row.label}
+                      </dt>
+                      <dd
+                        className={`text-right ${row.mono ? 'font-mono-tabular' : 'font-medium'}`}
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        {row.value}
                       </dd>
                     </div>
-                  )}
-                  <div className="py-2 flex justify-between gap-4" style={{ borderColor: 'var(--border-hairline)' }}>
-                    <dt style={{ color: 'var(--text-muted)' }}>Year</dt>
-                    <dd className="font-mono-tabular text-right" style={{ color: 'var(--text-primary)' }}>
-                      {item.yearCreated || '2026'}
-                    </dd>
-                  </div>
+                  ))}
                 </dl>
               )}
 
-              {activeInfoBox === 'rights' && (
+              {activeInfoBox === 'rights' && infoAvailability.hasRights && (
                 <div className="space-y-3">
                   <p className="text-sm font-medium flex items-center gap-2" style={{ color: 'var(--clp-ink)' }}>
                     <Shield className="w-4 h-4 shrink-0" style={{ color: 'var(--clp-text-accent)' }} />
@@ -1030,48 +1128,50 @@ export function ArtefactDetailView({
                 color: 'var(--overlay-description-themed)',
               }}
             >
-              {item.authorName} · {categoryTitle} · {item.yearCreated || '2026'}
+              {[item.authorName, categoryTitle, item.yearCreated].filter(Boolean).join(' · ')}
             </p>
           </div>
 
-          <div
-            className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5"
-            role="toolbar"
-            aria-label="Artefact information overlays"
-            onMouseLeave={handleDockMouseLeave}
-          >
-            {infoTabs.map((tab) => {
-              const active = activeInfoBox === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onMouseEnter={() => handleTabMouseEnter(tab.id)}
-                  onFocus={() => {
-                    if (isHoverCapable) {
-                      setActiveInfoBox(tab.id);
-                      scheduleAutoClose(OVERLAY_IDLE_CLOSE_MS);
-                    }
-                  }}
-                  onClick={() => handleTabClick(tab.id)}
-                  aria-expanded={active}
-                  aria-pressed={active}
-                  className="min-h-[42px] px-3.5 text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                  style={{
-                    backgroundColor: active ? 'var(--accent)' : 'var(--overlay-icon-bg)',
-                    color: active ? 'var(--accent-contrast)' : 'var(--overlay-text)',
-                    borderRadius: 'var(--radius-control)',
-                  }}
-                >
-                  <span style={{ color: active ? 'var(--accent-contrast)' : 'var(--overlay-icon-color)' }}>
-                    {tab.icon}
-                  </span>
-                  <span className="hidden sm:inline">{tab.label}</span>
-                  <span className="sm:hidden">{tab.shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
+          {infoTabs.length > 0 && (
+            <div
+              className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5"
+              role="toolbar"
+              aria-label="Artefact information overlays"
+              onMouseLeave={handleDockMouseLeave}
+            >
+              {infoTabs.map((tab) => {
+                const active = activeInfoBox === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onMouseEnter={() => handleTabMouseEnter(tab.id)}
+                    onFocus={() => {
+                      if (isHoverCapable) {
+                        setActiveInfoBox(tab.id);
+                        scheduleAutoClose(OVERLAY_IDLE_CLOSE_MS);
+                      }
+                    }}
+                    onClick={() => handleTabClick(tab.id)}
+                    aria-expanded={active}
+                    aria-pressed={active}
+                    className="min-h-[42px] px-3.5 text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    style={{
+                      backgroundColor: active ? 'var(--accent)' : 'var(--overlay-icon-bg)',
+                      color: active ? 'var(--accent-contrast)' : 'var(--overlay-text)',
+                      borderRadius: 'var(--radius-control)',
+                    }}
+                  >
+                    <span style={{ color: active ? 'var(--accent-contrast)' : 'var(--overlay-icon-color)' }}>
+                      {tab.icon}
+                    </span>
+                    <span className="hidden sm:inline">{tab.label}</span>
+                    <span className="sm:hidden">{tab.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </section>
