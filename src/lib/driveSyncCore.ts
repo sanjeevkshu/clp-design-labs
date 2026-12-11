@@ -7,6 +7,7 @@ import {
 } from './coverResolver';
 import {
   buildDriveMediaUrls,
+  extractDriveFileId,
   formatDriveDimensions,
   getBaseFilename,
   inferMediaTypeFromMime,
@@ -24,7 +25,8 @@ import {
 
 export const DRIVE_DOC_ID_PREFIX = 'drive_';
 export const DEFAULT_SYNC_AUTHOR_ID = 'clp_drive_sync_bot';
-export const DEFAULT_SYNC_AUTHOR_NAME = 'CLP Drive Sync';
+export const DEFAULT_SYNC_AUTHOR_NAME = 'Unknown';
+const LEGACY_BOT_AUTHOR_NAMES = new Set(['clp drive sync', 'clp_drive_sync_bot']);
 
 const MINOR_TITLE_WORDS = new Set([
   'a',
@@ -136,6 +138,7 @@ export interface SyncedDriveRecord {
   isCoverPoster: boolean;
   coverScope: CoverScope | null;
   title: string;
+  authorName: string;
   mediaType: MediaType;
   mediaUrl: string;
   thumbnailUrl: string;
@@ -159,6 +162,7 @@ export interface SyncedDriveRecord {
 export interface ExistingSyncedDoc {
   docId: string;
   externalId?: string;
+  embedProvider?: string;
   title?: string;
   mediaType?: string;
   mediaUrl?: string;
@@ -211,6 +215,90 @@ export function makeDriveMediaDocId(driveFileId: string): string {
 
 export function isDriveSyncedDocId(docId: string): boolean {
   return docId.startsWith(DRIVE_DOC_ID_PREFIX);
+}
+
+/**
+ * Extracts a Google Drive file ID from a Firestore media document (checking canonical `drive_*`
+ * IDs, `externalId`, and Drive URLs like `thumbnail?id=...` or `/file/d/...`).
+ */
+export function extractDriveFileIdFromDoc(doc: {
+  docId?: string;
+  id?: string;
+  externalId?: string;
+  mediaUrl?: string;
+  thumbnailUrl?: string;
+}): string | null {
+  const idStr = doc.docId || doc.id || '';
+  if (idStr.startsWith(DRIVE_DOC_ID_PREFIX) && idStr.length > DRIVE_DOC_ID_PREFIX.length) {
+    return idStr.slice(DRIVE_DOC_ID_PREFIX.length);
+  }
+  if (doc.externalId && /^[a-zA-Z0-9_-]{10,128}$/.test(doc.externalId.trim())) {
+    return doc.externalId.trim();
+  }
+  for (const url of [doc.mediaUrl, doc.thumbnailUrl]) {
+    if (!url) continue;
+    const fromFile = extractDriveFileId(url);
+    if (fromFile) return fromFile;
+    const thumbMatch = url.match(/drive\.google\.com\/thumbnail\?[^#]*\bid=([a-zA-Z0-9_-]{10,})/);
+    if (thumbMatch?.[1]) return thumbMatch[1];
+  }
+  return null;
+}
+
+export function isLegacyGoogleDriveDoc(doc: ExistingSyncedDoc): boolean {
+  if (isDriveSyncedDocId(doc.docId)) return false;
+  if (doc.embedProvider === 'google_drive') return true;
+  if ((doc.tags || []).some((t) => t.toLowerCase().trim() === 'google-drive')) return true;
+  return Boolean(extractDriveFileIdFromDoc(doc));
+}
+
+export function normalizeDisplayAuthorName(raw?: string): string {
+  const cleaned = (raw || '').trim();
+  if (!cleaned || LEGACY_BOT_AUTHOR_NAMES.has(cleaned.toLowerCase())) {
+    return DEFAULT_SYNC_AUTHOR_NAME;
+  }
+  return cleaned;
+}
+
+/**
+ * Defensively deduplicates approved exhibition items that reference the same Google Drive
+ * file ID (e.g. a canonical `drive_<fileId>` doc alongside an older `work_*` import).
+ * Always prefers the canonical `drive_<fileId>` record and leaves non-Drive items untouched.
+ */
+export function deduplicateDriveMediaItems<
+  T extends {
+    id: string;
+    externalId?: string;
+    mediaUrl?: string;
+    thumbnailUrl?: string;
+  },
+>(items: T[]): T[] {
+  const canonicalDriveIds = new Set<string>();
+  for (const item of items) {
+    if (isDriveSyncedDocId(item.id)) {
+      const fileId = extractDriveFileIdFromDoc(item);
+      if (fileId) canonicalDriveIds.add(fileId);
+    }
+  }
+
+  const seenDriveIds = new Set<string>();
+  const result: T[] = [];
+  for (const item of items) {
+    const fileId = extractDriveFileIdFromDoc(item);
+    if (!fileId) {
+      result.push(item);
+      continue;
+    }
+    if (!isDriveSyncedDocId(item.id) && canonicalDriveIds.has(fileId)) {
+      continue;
+    }
+    if (seenDriveIds.has(fileId)) {
+      continue;
+    }
+    seenDriveIds.add(fileId);
+    result.push(item);
+  }
+  return result;
 }
 
 /**
@@ -384,6 +472,7 @@ export function buildDriveMediaRecord(params: {
   activeFolderName?: string;
   collectionId?: string;
   fallbackPoemNote?: string;
+  defaultOriginalAuthorName?: string;
   status?: ModerationStatus;
 }): SyncedDriveRecord {
   const {
@@ -393,6 +482,7 @@ export function buildDriveMediaRecord(params: {
     activeFolderName,
     collectionId = '',
     fallbackPoemNote = '',
+    defaultOriginalAuthorName = '',
     status = 'approved',
   } = params;
 
@@ -414,8 +504,26 @@ export function buildDriveMediaRecord(params: {
     ? detectedCover?.scope || sidecarScope || 'home'
     : null;
   const resolvedPriority = detectedCover?.priority || 'poster';
+  const isExternalWork =
+    effectiveSidecar.origin === 'external-artist' || folderSuggestsExternal;
 
   const inferred = inferMetadataFromDriveFilename(file, rootFolderName, activeFolderName);
+
+  // Attribution hierarchy:
+  // 1. Explicit `.md` sidecar `artist` / `author` / `owner` (highest priority for all works)
+  // 2. Optional configured studio default artist for Original works (never applied to Guest/External works)
+  // 3. Honest fallback: 'Unknown' (never a system sync bot name)
+  const sidecarAuthor = sanitizeString(
+    effectiveSidecar.authorName || '',
+    FIELD_LIMITS.authorNameMax
+  );
+  const studioDefaultAuthor =
+    !isCoverPoster && !isExternalWork
+      ? sanitizeString(defaultOriginalAuthorName || '', FIELD_LIMITS.authorNameMax)
+      : '';
+  const resolvedAuthorName = normalizeDisplayAuthorName(
+    isCoverPoster ? DEFAULT_SYNC_AUTHOR_NAME : sidecarAuthor || studioDefaultAuthor
+  );
 
   const rawTags =
     isCoverPoster && resolvedScope
@@ -426,9 +534,7 @@ export function buildDriveMediaRecord(params: {
             ...inferred.tags,
             'google-drive',
             inferredMediaType,
-            ...(effectiveSidecar.origin === 'external-artist' || folderSuggestsExternal
-              ? ['external-artist']
-              : []),
+            ...(isExternalWork ? ['external-artist'] : []),
           ])
         );
 
@@ -474,6 +580,7 @@ export function buildDriveMediaRecord(params: {
     isCoverPoster,
     coverScope: resolvedScope,
     title,
+    authorName: resolvedAuthorName,
     mediaType: inferredMediaType,
     mediaUrl: sanitizeString(mediaUrl, FIELD_LIMITS.mediaUrlMax),
     thumbnailUrl: sanitizeString(thumbnailUrl, FIELD_LIMITS.thumbnailUrlMax),
@@ -527,6 +634,7 @@ export function hasSyncedRecordChanged(
 ): boolean {
   return (
     (existing.title || '') !== next.title ||
+    (existing.authorName || '') !== next.authorName ||
     (existing.mediaType || '') !== next.mediaType ||
     (existing.mediaUrl || '') !== next.mediaUrl ||
     (existing.thumbnailUrl || '') !== next.thumbnailUrl ||
@@ -546,26 +654,30 @@ export function hasSyncedRecordChanged(
 
 /**
  * Plans an idempotent sync diff between the scanned Google Drive tree and existing
- * `drive_*` Firestore documents. Only archives missing `drive_*` documents when `allowArchive` is true.
+ * Firestore documents. Archives missing `drive_*` docs AND deduplicates legacy non-`drive_*`
+ * Google Drive imports (e.g. older `work_*` records pointing to the same Drive file ID)
+ * while leaving manual non-Drive uploads untouched.
  */
 export function planDriveSyncDiff(
   scannedRecords: SyncedDriveRecord[],
-  existingDriveDocs: ExistingSyncedDoc[],
+  existingDocs: ExistingSyncedDoc[],
   options: { allowArchive?: boolean } = {}
 ): DriveSyncPlan {
   const { allowArchive = true } = options;
   const existingById = new Map<string, ExistingSyncedDoc>();
-  for (const doc of existingDriveDocs) {
+  for (const doc of existingDocs) {
     existingById.set(doc.docId, doc);
   }
 
   const seenIds = new Set<string>();
+  const seenExternalIds = new Set<string>();
   const toCreate: SyncedDriveRecord[] = [];
   const toUpdate: Array<{ record: SyncedDriveRecord; existing: ExistingSyncedDoc }> = [];
   const unchanged: SyncedDriveRecord[] = [];
 
   for (const record of scannedRecords) {
     seenIds.add(record.docId);
+    if (record.externalId) seenExternalIds.add(record.externalId);
     const existing = existingById.get(record.docId);
     if (!existing) {
       toCreate.push(record);
@@ -577,12 +689,24 @@ export function planDriveSyncDiff(
   }
 
   const toArchive: ExistingSyncedDoc[] = [];
-  if (allowArchive) {
-    for (const doc of existingDriveDocs) {
-      if (!isDriveSyncedDocId(doc.docId)) continue;
-      if (seenIds.has(doc.docId)) continue;
-      if (doc.status === 'archived') continue;
-      toArchive.push(doc);
+  for (const doc of existingDocs) {
+    if (doc.status === 'archived') continue;
+
+    // 1. Canonical `drive_*` doc removed from Google Drive
+    if (isDriveSyncedDocId(doc.docId)) {
+      if (allowArchive && !seenIds.has(doc.docId)) {
+        toArchive.push(doc);
+      }
+      continue;
+    }
+
+    // 2. Legacy non-`drive_*` Google Drive import (e.g. `work_*` created before deterministic IDs)
+    if (isLegacyGoogleDriveDoc(doc)) {
+      const legacyDriveId = extractDriveFileIdFromDoc(doc);
+      const isDuplicateOfCanonical = Boolean(legacyDriveId && seenExternalIds.has(legacyDriveId));
+      if (isDuplicateOfCanonical || allowArchive) {
+        toArchive.push(doc);
+      }
     }
   }
 
@@ -691,8 +815,9 @@ export function toFirestoreFields(
         DEFAULT_SYNC_AUTHOR_ID,
     },
     authorName: {
-      stringValue:
-        sanitizeString(meta.authorName, FIELD_LIMITS.authorNameMax) || DEFAULT_SYNC_AUTHOR_NAME,
+      stringValue: normalizeDisplayAuthorName(
+        sanitizeString(meta.authorName || record.authorName, FIELD_LIMITS.authorNameMax)
+      ),
     },
     moderationNote: {
       stringValue: sanitizeString(meta.moderationNote || '', FIELD_LIMITS.moderationNoteMax),
@@ -736,6 +861,7 @@ export function fromFirestoreDocument(doc: {
   return {
     docId,
     externalId: readString(f.externalId),
+    embedProvider: readString(f.embedProvider),
     title: readString(f.title),
     mediaType: readString(f.mediaType),
     mediaUrl: readString(f.mediaUrl),

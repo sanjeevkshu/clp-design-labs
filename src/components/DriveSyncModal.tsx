@@ -380,6 +380,7 @@ export function DriveSyncModal({
           record.docId,
           {
             title: record.title,
+            authorName: record.authorName,
             mediaType: record.mediaType,
             mediaUrl: record.mediaUrl,
             thumbnailUrl: record.thumbnailUrl,

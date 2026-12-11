@@ -5,11 +5,14 @@ import { partitionCoverPosters } from '../lib/coverResolver';
 import { buildDriveMediaUrls, type DriveMediaFile } from '../lib/drive';
 import {
   buildDriveMediaRecord,
+  deduplicateDriveMediaItems,
   fromFirestoreDocument,
+  hasSyncedRecordChanged,
   inferMetadataFromDriveFilename,
   isDriveCoverPosterFile,
   makeDriveMediaDocId,
   matchDriveSidecar,
+  normalizeDisplayAuthorName,
   planDriveSyncDiff,
   toFirestoreFields,
   validateFirestoreFieldsParity,
@@ -255,6 +258,122 @@ describe('Integration — Scheduled Google Drive Sync & Idempotent Diff Engine',
         rogueField: { stringValue: 'not-allowed' },
       })
     ).toThrow(/unexpected field/i);
+  });
+
+  it('attributes artist from .md frontmatter, falls back to Unknown (never CLP Drive Sync), scopes default artist to Originals only, and triggers repair of legacy bot names', () => {
+    const originalFile: DriveMediaFile = {
+      id: 'origFile01',
+      name: 'monsoon-study.webp',
+      mimeType: 'image/webp',
+      folderPath: 'imagery / original-creations',
+    };
+    const guestFile: DriveMediaFile = {
+      id: 'guestFile01',
+      name: 'guest-sketch.webp',
+      mimeType: 'image/webp',
+      folderPath: 'imagery / external-artists',
+    };
+
+    // 1. No .md artist & no studio default → Unknown (never CLP Drive Sync)
+    const fallbackRecord = buildDriveMediaRecord({
+      file: originalFile,
+      rootFolderName: 'clp-design-lab',
+    });
+    expect(fallbackRecord.authorName).toBe('Unknown');
+
+    // 2. Explicit .md artist wins for both Originals and Guest Artists
+    const sidecarRecord = buildDriveMediaRecord({
+      file: guestFile,
+      parsedSidecar: { authorName: 'Meera Kapoor' },
+      defaultOriginalAuthorName: 'CLP Studio Lead',
+      rootFolderName: 'clp-design-lab',
+    });
+    expect(sidecarRecord.authorName).toBe('Meera Kapoor');
+
+    // 3. Optional defaultOriginalAuthorName applies to Originals ONLY, never Guest Artists
+    const defaultOriginalRecord = buildDriveMediaRecord({
+      file: originalFile,
+      defaultOriginalAuthorName: 'Sanjeev Kumar',
+      rootFolderName: 'clp-design-lab',
+    });
+    const guestWithoutSidecarRecord = buildDriveMediaRecord({
+      file: guestFile,
+      defaultOriginalAuthorName: 'Sanjeev Kumar',
+      rootFolderName: 'clp-design-lab',
+    });
+    expect(defaultOriginalRecord.authorName).toBe('Sanjeev Kumar');
+    expect(guestWithoutSidecarRecord.authorName).toBe('Unknown');
+
+    // 4. Existing doc stamped with legacy 'CLP Drive Sync' is detected as changed so next sync repairs it
+    const existingBotDoc: ExistingSyncedDoc = {
+      ...fallbackRecord,
+      authorName: 'CLP Drive Sync',
+    };
+    expect(hasSyncedRecordChanged(existingBotDoc, fallbackRecord)).toBe(true);
+    expect(normalizeDisplayAuthorName('CLP Drive Sync')).toBe('Unknown');
+    expect(normalizeDisplayAuthorName('')).toBe('Unknown');
+    expect(normalizeDisplayAuthorName('Sanjeev Kumar')).toBe('Sanjeev Kumar');
+  });
+
+  it('auto-archives legacy non-drive_* Google Drive duplicates on sync and deduplicates them in UI while preserving manual uploads', () => {
+    const fileA: DriveMediaFile = {
+      id: '1DriveFileIdAlpha1234',
+      name: 'lantern.webp',
+      mimeType: 'image/webp',
+      folderPath: 'imagery / original-creations',
+    };
+    const canonicalRecord = buildDriveMediaRecord({
+      file: fileA,
+      rootFolderName: 'clp-design-lab',
+    });
+
+    const existingDocs: ExistingSyncedDoc[] = [
+      {
+        ...canonicalRecord,
+        authorName: 'Unknown',
+        status: 'approved',
+      },
+      {
+        docId: 'work_1710000000_abcd1234',
+        embedProvider: 'google_drive',
+        externalId: '1DriveFileIdAlpha1234',
+        mediaUrl: 'https://drive.google.com/thumbnail?id=1DriveFileIdAlpha1234&sz=w1600',
+        title: 'Lantern',
+        authorName: 'Sanjeev Kumar',
+        status: 'approved',
+      },
+      {
+        docId: 'work_manual_direct_99',
+        embedProvider: 'direct',
+        mediaUrl: 'https://cdn.example.com/manual-art.webp',
+        title: 'Manual Direct Upload',
+        authorName: 'Sanjeev Kumar',
+        status: 'approved',
+      },
+    ];
+
+    const plan = planDriveSyncDiff([canonicalRecord], existingDocs, { allowArchive: true });
+    expect(plan.toArchive.map((d) => d.docId)).toEqual(['work_1710000000_abcd1234']);
+    expect(plan.unchanged.map((r) => r.docId)).toEqual([canonicalRecord.docId]);
+
+    // Defensive UI deduplication prefers drive_<fileId> over legacy work_* duplicate
+    const deduped = deduplicateDriveMediaItems([
+      {
+        id: 'work_1710000000_abcd1234',
+        externalId: '1DriveFileIdAlpha1234',
+        mediaUrl: 'https://drive.google.com/thumbnail?id=1DriveFileIdAlpha1234&sz=w1600',
+      },
+      {
+        id: canonicalRecord.docId,
+        externalId: '1DriveFileIdAlpha1234',
+        mediaUrl: canonicalRecord.mediaUrl,
+      },
+      {
+        id: 'work_manual_direct_99',
+        mediaUrl: 'https://cdn.example.com/manual-art.webp',
+      },
+    ]);
+    expect(deduped.map((i) => i.id)).toEqual([canonicalRecord.docId, 'work_manual_direct_99']);
   });
 
   it('configures scheduled GitHub Actions drive-sync workflow with keyless WIF OIDC, valid expressions, least privilege, concurrency, and daily 8:00 AM IST cron', () => {

@@ -91,5 +91,6 @@ jobs:
           GOOGLE_DRIVE_ROOT_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_ROOT_FOLDER_ID || vars.GOOGLE_DRIVE_ROOT_FOLDER_ID }}
           FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
           FIREBASE_DATABASE_ID: ${{ vars.FIREBASE_DATABASE_ID }}
+          CLP_SYNC_DEFAULT_ARTIST: ${{ vars.CLP_SYNC_DEFAULT_ARTIST }}
           CLP_SYNC_DRY_RUN: ${{ inputs.dry_run || 'false' }}
         run: npx --yes tsx@4 scripts/sync-drive-to-firestore.ts

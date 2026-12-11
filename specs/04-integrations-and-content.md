@@ -91,6 +91,7 @@ Pairing rule: Place a `.md` file in the same folder with the **same base filenam
 | Frontmatter Key | Accepted Aliases | Maps To (`MediaItem`) | Notes |
 | :--- | :--- | :--- | :--- |
 | `title` | — | `title` | Defaults to humanized filename |
+| `artist` | `author`, `owner`, `creator`, `by` | `authorName` | Primary attribution for both Originals and Guest Artists; falls back to optional `CLP_SYNC_DEFAULT_ARTIST` (Originals only) or `'Unknown'` |
 | `poemTitle` | `poem_title` | `poemTitle` | Falls back to leading `# Heading` in body |
 | `altText` | `alt_text`, `alt` | `altText` | WCAG description |
 | `origin` | — | `tags` (`external-artist`) | `original` (default) or `external-artist`/`guest-artist`; folder paths matching `/external\|guest\|collab/i` also auto-tag |
@@ -104,6 +105,11 @@ Pairing rule: Place a `.md` file in the same folder with the **same base filenam
 | `watermark` | `watermarkEnabled`, `watermark_enabled` | `watermarkEnabled` | `true` (default) or `false` |
 | `artistNotes` | `artist_notes`, `notes` | `artistNotes` | Curatorial / process commentary |
 | *(Markdown Body)* | — | `poemBody` | Populating `poemBody` auto-lists item in **Poetic Works** & unlocks **Poetic Verse** drawer |
+
+### Artist / Owner Attribution Hierarchy
+1. **`.md` Sidecar `artist:` (Primary):** Authoritative for both Original Creations and Guest/External Artists.
+2. **Optional `CLP_SYNC_DEFAULT_ARTIST` GitHub Actions Variable:** Applied only to Original Creations when `.md` omits `artist:` (never applied to Guest/External folders).
+3. **`'Unknown'` Fallback:** Displayed when neither `.md` nor a studio default is provided — sync bots like `CLP Drive Sync` are never attributed as artwork owners.
 
 ---
 

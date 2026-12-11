@@ -44,6 +44,7 @@ import {
   partitionCoverPosters,
   resolveCoverImage,
 } from './lib/coverResolver';
+import { deduplicateDriveMediaItems } from './lib/driveSyncCore';
 import { THEME_PACKS } from './data/themes';
 import type {
   MediaCollection,
@@ -238,7 +239,13 @@ function AtelierShell() {
   }, [authReady, uid, isCurator]);
 
   const hasLiveCloudItems = cloudApprovedItems.length > 0;
-  const rawPublicItems = hasLiveCloudItems ? cloudApprovedItems : STARTER_MEDIA_ITEMS;
+  const rawPublicItems = useMemo(
+    () =>
+      hasLiveCloudItems
+        ? deduplicateDriveMediaItems(cloudApprovedItems)
+        : STARTER_MEDIA_ITEMS,
+    [cloudApprovedItems, hasLiveCloudItems]
+  );
   const { contentItems: publicItems, coverPosters } = useMemo(
     () => partitionCoverPosters(rawPublicItems),
     [rawPublicItems]

@@ -218,7 +218,7 @@ service cloud.firestore {
           (
             isCurator() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'mediaType', 'mediaUrl', 'thumbnailUrl', 'embedProvider', 'externalId',
+              'title', 'authorName', 'mediaType', 'mediaUrl', 'thumbnailUrl', 'embedProvider', 'externalId',
               'altText', 'collectionId', 'poemTitle', 'poemBody', 'artistNotes', 'storybookPages',
               'mediumLabel', 'dimensionsOrDuration', 'yearCreated', 'tags', 'rightsNotice',
               'watermarkEnabled', 'isLiveNow', 'status', 'moderationNote', 'moderatedBy', 'updatedAt'

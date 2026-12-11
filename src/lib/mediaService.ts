@@ -39,6 +39,7 @@ import { STARTER_COLLECTIONS, STARTER_MEDIA_ITEMS } from '../data/curatedShowcas
 
 export interface MediaSubmissionInput {
   title: string;
+  authorName?: string;
   mediaType: MediaType;
   mediaUrl: string;
   thumbnailUrl?: string;
@@ -70,7 +71,8 @@ function buildValidatedPayload(
   authorId: string,
   authorName: string,
   status: ModerationStatus,
-  isCreate: boolean
+  isCreate: boolean,
+  allowAuthorNameUpdate = false
 ) {
   const cleanedTags = (input.tags || [])
     .map((t) => sanitizeString(t, 40))
@@ -125,12 +127,17 @@ function buildValidatedPayload(
     updatedAt: serverTimestamp(),
   };
 
+  const resolvedAuthorName =
+    sanitizeString(input.authorName || authorName, FIELD_LIMITS.authorNameMax) || 'Unknown';
+
   if (isCreate) {
     payload.authorId = authorId;
-    payload.authorName = sanitizeString(authorName, FIELD_LIMITS.authorNameMax) || 'Contributor';
+    payload.authorName = resolvedAuthorName;
     payload.moderationNote = '';
     payload.moderatedBy = '';
     payload.createdAt = serverTimestamp();
+  } else if (allowAuthorNameUpdate && input.authorName?.trim()) {
+    payload.authorName = resolvedAuthorName;
   }
 
   return payload;
@@ -403,7 +410,8 @@ export async function upsertDriveMediaItem(
           user.uid,
           user.displayName || user.email?.split('@')[0] || 'Contributor',
           isCurator ? status : 'pending',
-          false
+          false,
+          isCurator
         );
         await updateDoc(ref, updatePayload);
         return { id: safeId, action: 'updated' };

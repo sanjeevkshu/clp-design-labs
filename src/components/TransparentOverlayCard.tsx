@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowUpRight, BookOpen, Film, Headphones, Pause, Play, Radio } from 'lucide-react';
 import { MEDIA_TYPE_LABELS, type MediaItem } from '../types/media';
 import { isExternalArtistItem } from '../data/journeyCatalog';
+import { normalizeDisplayAuthorName } from '../lib/driveSyncCore';
 import { ProtectedMediaFrame } from './ProtectedMediaFrame';
 import { useAudioPlayer } from '../context/AudioContext';
 
@@ -46,6 +47,7 @@ export function TransparentOverlayCard({
             ? 'aspect-[4/3]'
             : 'aspect-[4/5]');
 
+  const displayAuthor = normalizeDisplayAuthorName(item.authorName);
   const eyebrowParts = [isExternal ? 'Guest Artist' : 'Original', item.yearCreated?.trim()].filter(
     Boolean
   );
@@ -64,8 +66,8 @@ export function TransparentOverlayCard({
         onClick={() => onOpen(item)}
         className="block w-full h-full text-left cursor-pointer relative focus-visible:outline-offset-[-3px]"
         aria-label={
-          item.authorName
-            ? `Open ${item.title} by ${item.authorName}`
+          displayAuthor && displayAuthor !== 'Unknown'
+            ? `Open ${item.title} by ${displayAuthor}`
             : `Open ${item.title}`
         }
       >
@@ -136,14 +138,14 @@ export function TransparentOverlayCard({
               >
                 {item.title}
               </h3>
-              {item.authorName?.trim() && (
+              {displayAuthor && (
                 <p
                   className="clp-muted !text-[13px] truncate"
                   style={{
                     color: 'var(--overlay-description-themed)',
                   }}
                 >
-                  {item.authorName}
+                  {displayAuthor}
                 </p>
               )}
             </div>

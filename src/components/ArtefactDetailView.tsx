@@ -32,6 +32,7 @@ import {
 } from '../data/journeyCatalog';
 import { ProtectedMediaFrame } from './ProtectedMediaFrame';
 import { ClpMotionImage } from './ClpMotionImage';
+import { normalizeDisplayAuthorName } from '../lib/driveSyncCore';
 import { useTheme } from '../context/ThemeContext';
 import { useAudioPlayer } from '../context/AudioContext';
 
@@ -107,8 +108,9 @@ export function getAvailableInfoOverlays(
   const isExternal = isExternalArtistItem(item);
 
   const accessionRows: Array<{ label: string; value: string; mono?: boolean }> = [];
-  if (item.authorName?.trim()) {
-    accessionRows.push({ label: 'Artist', value: item.authorName.trim() });
+  const displayAuthor = normalizeDisplayAuthorName(item.authorName);
+  if (displayAuthor) {
+    accessionRows.push({ label: 'Artist', value: displayAuthor });
   }
   accessionRows.push({
     label: 'Provenance',
@@ -407,7 +409,11 @@ export function ArtefactDetailView({
   };
 
   const handleCopyCitation = async () => {
-    const citation = `${item.authorName}, "${item.title}" (${item.yearCreated || '2026'}). ${item.rightsNotice}`;
+    const displayAuthor = normalizeDisplayAuthorName(item.authorName);
+    const citation =
+      displayAuthor === 'Unknown'
+        ? `"${item.title}" (${item.yearCreated || '2026'}). ${item.rightsNotice}`
+        : `${displayAuthor}, "${item.title}" (${item.yearCreated || '2026'}). ${item.rightsNotice}`;
     try {
       await navigator.clipboard.writeText(citation);
       onNotify('Attribution citation copied to clipboard.');
@@ -1128,7 +1134,9 @@ export function ArtefactDetailView({
                 color: 'var(--overlay-description-themed)',
               }}
             >
-              {[item.authorName, categoryTitle, item.yearCreated].filter(Boolean).join(' · ')}
+              {[normalizeDisplayAuthorName(item.authorName), categoryTitle, item.yearCreated]
+                .filter(Boolean)
+                .join(' · ')}
             </p>
           </div>
 

@@ -46,6 +46,7 @@ export interface DriveFolderScanResult {
 
 export interface ParsedSidecarMetadata {
   title?: string;
+  authorName?: string;
   poemTitle?: string;
   poemBody?: string;
   altText?: string;
@@ -446,6 +447,17 @@ export function parseClpMarkdownSidecar(rawMarkdown: string): ParsedSidecarMetad
       switch (key) {
         case 'title':
           result.title = val;
+          break;
+        case 'artist':
+        case 'author':
+        case 'owner':
+        case 'creator':
+        case 'by':
+        case 'authorname':
+        case 'author_name':
+        case 'artistname':
+        case 'artist_name':
+          result.authorName = val;
           break;
         case 'poemtitle':
         case 'poem_title':

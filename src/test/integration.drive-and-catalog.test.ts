@@ -48,9 +48,10 @@ describe('Integration — Google Drive Sync & Sidecar Markdown Pipeline', () => 
     expect(urls.previewUrl).toBe('https://lh3.googleusercontent.com/ephemeral=s600');
   });
 
-  it('parses YAML frontmatter, tags, origin routing, and Markdown poem bodies', () => {
+  it('parses YAML frontmatter, artist attribution, tags, origin routing, and Markdown poem bodies', () => {
     const sampleMd = `---
 title: Monsoon Courtyard in Indigo
+artist: Meera Kapoor
 altText: Watercolour study of a stone courtyard in indigo rain.
 origin: external-artist
 medium: Watercolour & Indian Ink
@@ -69,6 +70,7 @@ before the sky opens its slate drawer.`;
 
     const parsed = parseClpMarkdownSidecar(sampleMd);
     expect(parsed.title).toBe('Monsoon Courtyard in Indigo');
+    expect(parsed.authorName).toBe('Meera Kapoor');
     expect(parsed.poemTitle).toBe('After the First Rain');
     expect(parsed.poemBody).toContain('The red stone remembers every footstep');
     expect(parsed.origin).toBe('external-artist');
@@ -78,6 +80,11 @@ before the sky opens its slate drawer.`;
     expect(parsed.tags).toEqual(['monsoon', 'indigo', 'watercolour']);
     expect(parsed.watermarkEnabled).toBe(false);
     expect(parsed.artistNotes).toBe('Painted during the first June downpour.');
+
+    expect(parseClpMarkdownSidecar('---\nowner: Sanjeev Kumar\n---').authorName).toBe(
+      'Sanjeev Kumar'
+    );
+    expect(parseClpMarkdownSidecar('---\nby: Studio Guest\n---').authorName).toBe('Studio Guest');
   });
 });
 

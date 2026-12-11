@@ -11,10 +11,8 @@ import {
 import {
   buildDriveMediaRecord,
   DEFAULT_SYNC_AUTHOR_ID,
-  DEFAULT_SYNC_AUTHOR_NAME,
   fromFirestoreDocument,
   isDriveCoverPosterFile,
-  isDriveSyncedDocId,
   matchDriveSidecar,
   planDriveSyncDiff,
   toFirestoreFields,
@@ -134,7 +132,7 @@ function getFirestoreDocumentsBaseUrl(projectId: string, databaseId: string): st
   return `https://firestore.googleapis.com/v1/projects/${safeProject}/databases/${safeDb}/documents`;
 }
 
-async function listExistingDriveMediaDocs(
+async function listExistingMediaDocs(
   accessToken: string,
   baseUrl: string
 ): Promise<ExistingSyncedDoc[]> {
@@ -163,10 +161,7 @@ async function listExistingDriveMediaDocs(
     };
 
     for (const rawDoc of data.documents || []) {
-      const parsed = fromFirestoreDocument(rawDoc);
-      if (isDriveSyncedDocId(parsed.docId)) {
-        docs.push(parsed);
-      }
+      docs.push(fromFirestoreDocument(rawDoc));
     }
 
     pageToken = data.nextPageToken || '';
@@ -261,7 +256,11 @@ async function run(): Promise<void> {
   const authorId = (process.env.CLP_SYNC_AUTHOR_ID || DEFAULT_SYNC_AUTHOR_ID)
     .replace(/[^a-zA-Z0-9_-]/g, '')
     .slice(0, 128);
-  const authorName = process.env.CLP_SYNC_AUTHOR_NAME || DEFAULT_SYNC_AUTHOR_NAME;
+  const defaultOriginalAuthorName = (
+    process.env.CLP_SYNC_DEFAULT_ARTIST ||
+    process.env.CLP_SYNC_AUTHOR_NAME ||
+    ''
+  ).trim();
 
   if (!preMintedAccessToken && !rawServiceAccount.trim()) {
     throw new Error(
@@ -336,6 +335,7 @@ async function run(): Promise<void> {
       file,
       parsedSidecar,
       rootFolderName: scan.rootFolder.name,
+      defaultOriginalAuthorName,
       status: 'approved',
     });
 
@@ -346,8 +346,8 @@ async function run(): Promise<void> {
   }
 
   const baseUrl = getFirestoreDocumentsBaseUrl(projectId, databaseId);
-  const existingDriveDocs = await listExistingDriveMediaDocs(accessToken, baseUrl);
-  const plan = planDriveSyncDiff(scannedRecords, existingDriveDocs, { allowArchive });
+  const existingMediaDocs = await listExistingMediaDocs(accessToken, baseUrl);
+  const plan = planDriveSyncDiff(scannedRecords, existingMediaDocs, { allowArchive });
 
   console.log(
     `[CLP Drive Sync] Diff summary — create: ${plan.toCreate.length}, update: ${plan.toUpdate.length}, archive: ${plan.toArchive.length}, unchanged: ${plan.unchanged.length} (cover posters: ${coverPosterCount}, .md paired: ${pairedSidecarCount}, filename-inferred: ${filenameInferredCount}).`
@@ -359,7 +359,7 @@ async function run(): Promise<void> {
     for (const record of plan.toCreate) {
       await upsertFirestoreMediaDoc(accessToken, baseUrl, record, {
         authorId,
-        authorName,
+        authorName: record.authorName,
         createdAtIso: nowIso,
         updatedAtIso: nowIso,
       });
@@ -368,7 +368,7 @@ async function run(): Promise<void> {
     for (const { record, existing } of plan.toUpdate) {
       await upsertFirestoreMediaDoc(accessToken, baseUrl, record, {
         authorId: existing.authorId || authorId,
-        authorName: existing.authorName || authorName,
+        authorName: record.authorName,
         createdAtIso: existing.createdAt || nowIso,
         updatedAtIso: nowIso,
         collectionIdOverride: existing.collectionId ?? '',
