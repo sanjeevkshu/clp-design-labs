@@ -68,7 +68,7 @@ A ready-to-run GitHub Actions workflow is included at `.github/workflows/ci.yml`
 6. Runs `npm run build` (`vite build` using ESM-native `fileURLToPath` in `vite.config.ts`)
 
 ### Scheduled Google Drive Sync Pipeline (`.github/workflows/drive-sync.yml`)
-Runs every **2 hours (`17 */2 * * *`)** plus manual `workflow_dispatch` directly on GitHub Actions using zero npm install overhead (`npx --yes tsx@4 scripts/sync-drive-to-firestore.ts`):
+Runs **once every 24 hours at 8:00 AM IST (`30 2 * * *` UTC)** plus manual `workflow_dispatch` directly on GitHub Actions using zero npm install overhead (`npx --yes tsx@4 scripts/sync-drive-to-firestore.ts`):
 - **Recommended Auth — Keyless Workload Identity Federation (OIDC):** Works even when `iam.disableServiceAccountKeyCreation` blocks JSON key creation. Configure in GitHub *Settings → Secrets and variables → Actions* (Secrets or Variables):
   1. `GCP_WORKLOAD_IDENTITY_PROVIDER` — Full provider resource name (`projects/<PROJECT_NUMBER>/locations/global/workloadIdentityPools/github-pool/providers/github-provider`).
   2. `GCP_SERVICE_ACCOUNT_EMAIL` — Service account email (`clp-drive-sync@gen-lang-client-0412707352.iam.gserviceaccount.com`) granted **Cloud Datastore User** and **Viewer** access to your shared `clp-design-lab` Drive folder.

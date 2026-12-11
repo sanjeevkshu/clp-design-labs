@@ -1,8 +1,8 @@
 name: Scheduled Google Drive Sync
 
 # Optimal GitHub Actions runtime schedule:
-# - Runs every 2 hours at :17 past the hour (off-minute avoids top-of-hour queue congestion).
-# - Consumes ~360 runs/month (~10-15s each, billed at 1 min = ~360 min/month, only ~18% of
+# - Runs once every 24 hours at 8:00 AM IST (02:30 UTC; IST = UTC+05:30).
+# - Consumes ~30 runs/month (~10-15s each, billed at 1 min = ~30 min/month, only ~1.5% of
 #   GitHub Free's 2,000 private-repo minutes/month; unlimited on public repos).
 # - Unchanged Drive files perform ZERO Firestore writes (diff-only upsert).
 # - Authentication (Keyless Recommended — works when org policies block Service Account JSON keys):
@@ -12,7 +12,7 @@ name: Scheduled Google Drive Sync
 
 on:
   schedule:
-    - cron: '17 */2 * * *'
+    - cron: '30 2 * * *'
   workflow_dispatch:
     inputs:
       dry_run:

@@ -168,7 +168,7 @@ describe('Integration — Scheduled Google Drive Sync & Idempotent Diff Engine',
     const workflowPath = path.resolve(process.cwd(), '.github/workflows/drive-sync.yml');
     const yml = fs.readFileSync(workflowPath, 'utf8');
     expect(yml).toContain('schedule:');
-    expect(yml).toContain("cron: '17 */2 * * *'");
+    expect(yml).toContain("cron: '30 2 * * *'");
     expect(yml).toContain('workflow_dispatch:');
     expect(yml).toContain('contents: read');
     expect(yml).toContain('id-token: write');

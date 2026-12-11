@@ -73,7 +73,7 @@ clp-design-lab/
 
 ### Dual-Mode Sync: Scheduled (GitHub Actions) + On-Demand (Collaborate Studio)
 - **Scheduled Background Sync (`.github/workflows/drive-sync.yml` → `scripts/sync-drive-to-firestore.ts`):**
-  - Runs automatically on GitHub Actions every **2 hours (`17 */2 * * *`)** — ~360 runs/month (~10–15s each, billed as ~360 min/month = ~18% of GitHub Free's 2,000 private-repo minutes; unlimited on public repos).
+  - Runs automatically on GitHub Actions **once every 24 hours at 8:00 AM IST (`30 2 * * *` UTC)** — ~30 runs/month (~10–15s each, billed as ~30 min/month = ~1.5% of GitHub Free's 2,000 private-repo minutes; unlimited on public repos).
   - Also supports manual one-click **`workflow_dispatch`** (with optional `dry_run` preview).
   - Uses deterministic `drive_<fileId>` Firestore document IDs (`src/lib/driveSyncCore.ts`), performs **0 Firestore writes** for unchanged files, updates changed posters/metadata in place, and archives (`status: 'archived'`) `drive_*` docs whose files were deleted from Drive (leaving manual uploads untouched).
   - Because the web app subscribes to Firestore in real time (`subscribeApprovedMedia`), updated posters and artworks appear live without rebuilding or redeploying the frontend.
