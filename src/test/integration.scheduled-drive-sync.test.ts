@@ -164,7 +164,7 @@ describe('Integration — Scheduled Google Drive Sync & Idempotent Diff Engine',
     expect(parsed.createdAt).toBe('2026-12-11T08:00:00.000Z');
   });
 
-  it('configures scheduled GitHub Actions drive-sync workflow with keyless WIF OIDC, least privilege, concurrency, and optimal cron', () => {
+  it('configures scheduled GitHub Actions drive-sync workflow with keyless WIF OIDC, valid expressions, least privilege, concurrency, and optimal cron', () => {
     const workflowPath = path.resolve(process.cwd(), '.github/workflows/drive-sync.yml');
     const yml = fs.readFileSync(workflowPath, 'utf8');
     expect(yml).toContain('schedule:');
@@ -178,5 +178,13 @@ describe('Integration — Scheduled Google Drive Sync & Idempotent Diff Engine',
     expect(yml).toContain('GCP_SERVICE_ACCOUNT_EMAIL');
     expect(yml).toContain('GOOGLE_ACCESS_TOKEN');
     expect(yml).toContain('GOOGLE_DRIVE_ROOT_FOLDER_ID');
+
+    // GitHub Actions rejects `secrets.*` inside any `if:` expression with `startup_failure`
+    const ifLines = yml.split('\n').filter((line) => /^\s*if:\s*/.test(line));
+    for (const line of ifLines) {
+      expect(line, `Invalid secrets reference in workflow if condition: ${line}`).not.toMatch(
+        /\bsecrets\./
+      );
+    }
   });
 });

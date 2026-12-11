@@ -43,9 +43,23 @@ jobs:
         with:
           node-version: 22
 
+      # GitHub Actions does not allow referencing the `secrets` context inside a step `if:` expression.
+      # Detect auth mode safely via step `env:` and pass a boolean output instead.
+      - name: Detect authentication mode
+        id: auth_mode
+        env:
+          WIF_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          SA_EMAIL: ${{ secrets.GCP_SERVICE_ACCOUNT_EMAIL || vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+        run: |
+          if [ -n "$WIF_PROVIDER" ] && [ -n "$SA_EMAIL" ]; then
+            echo "use_wif=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_wif=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Authenticate to Google Cloud (Keyless Workload Identity Federation)
         id: gcp_auth
-        if: ${{ (secrets.GCP_WORKLOAD_IDENTITY_PROVIDER != '' || vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '') && (secrets.GCP_SERVICE_ACCOUNT_EMAIL != '' || vars.GCP_SERVICE_ACCOUNT_EMAIL != '') }}
+        if: steps.auth_mode.outputs.use_wif == 'true'
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
