@@ -1,0 +1,6 @@
+{
+  "name": "Atelier Folio",
+  "description": "A minimalist, accessible artist media hub uniting illustrations, videos, illustrated story books, audio clips, live streams, and poetic writing with customizable design language themes, Google Drive sync, digital rights protection, and curator moderation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

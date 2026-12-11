@@ -1,0 +1,964 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *, [data-mode="dark"], [data-mode="dark"] *));
+
+/* ============================================================================
+   CLP DESIGN LABS — COMPLETE DESIGN LANGUAGE & THEME TOKEN ENGINE
+   7 Theme Packs × Light & Dark Mode (WCAG 2.1 AA/AAA Verified Contrast)
+   Includes the 5 canonical CLP themes (Ocean & Sky [Default], Forest Craft,
+   Terracotta Clay, Botanical Dusk, Minimal Mono) + Modern Gallery & Fire.
+   ============================================================================ */
+
+/* =========================================================
+   CLP Design Labs — Typography & Copy Token Definitions
+   ========================================================= */
+:root {
+  --clp-font-serif: 'Fraunces', Georgia, serif;
+  --clp-font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --clp-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --font-display: var(--clp-font-serif);
+  --font-body: var(--clp-font-sans);
+  --font-mono: var(--clp-font-mono);
+
+  /* Card Surface Fallback for Motion Image Frames */
+  --clp-surface-card: var(--bg-subtle);
+
+  /* =========================================================
+     CLP Design Labs — Image Live Motion Tokens
+     ========================================================= */
+  /* Organic Easing Curves (Nature-inspired settle, zero harsh snaps) */
+  --clp-ease-organic: cubic-bezier(0.22, 1, 0.36, 1);
+  --clp-ease-breath: cubic-bezier(0.37, 0, 0.63, 1);
+
+  /* Durations */
+  --clp-dur-reveal: 850ms;
+  --clp-dur-hover: 600ms;
+  --clp-dur-ambient: 22s;
+}
+
+/* 1. Ocean & Sky (Default) — Light */
+:root,
+[data-theme="ocean"] {
+  color-scheme: light;
+  --clp-primary: #0ea5e9;
+  --clp-accent: #14b8a6;
+  --clp-splash: #38bdf8;
+  --clp-ink: #0f172a;
+  --clp-muted: #475569;
+  --clp-surface: #f2f8fc;
+  --clp-text-accent: #075985;
+
+  --bg-canvas: var(--clp-surface);
+  --bg-surface: #e5f1f8;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #d6e7f2;
+  --stage-bg: #071924;
+  --text-primary: var(--clp-ink);
+  --text-secondary: #334155;
+  --text-muted: var(--clp-muted);
+  --border-hairline: #c7dceb;
+  --border-strong: #9bbcd3;
+  --accent: #0369a1;
+  --accent-hover: #075985;
+  --accent-soft: #e0f2fe;
+  --accent-contrast: #ffffff;
+  --status-success: #15803d;
+  --status-warning: #92400e;
+  --status-danger: #b91c1c;
+  --status-danger-contrast: #ffffff;
+  --radius-card: 0.875rem;
+  --radius-control: 0.625rem;
+  --radius-icon: 9999px;
+  --radius-sheet: 1.5rem;
+  /* Horizontal Bar Overlay — Neutral Light Frosted Glass, Theme Icons & Non-Home Bylines/Descriptions */
+  --overlay-bar-bg: rgba(252, 252, 254, 0.42);
+  --overlay-bar-hover: rgba(252, 252, 254, 0.56);
+  --overlay-icon-bg: color-mix(in srgb, var(--accent) 16%, transparent);
+  --overlay-icon-color: var(--clp-text-accent);
+  --overlay-text: #0f172a;
+  --overlay-text-muted: #1e293b;
+  --overlay-eyebrow: var(--clp-text-accent);
+  --overlay-description-themed: color-mix(in srgb, var(--clp-text-accent) 85%, var(--overlay-text));
+  --detail-drawer-bg: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+}
+
+/* 2. Forest Craft — Light */
+[data-theme="forest"] {
+  --clp-primary: #15803d;
+  --clp-accent: #65a30d;
+  --clp-splash: #84cc16;
+  --clp-ink: #14532d;
+  --clp-muted: #4d7c0f;
+  --clp-surface: #f4f7f1;
+  --clp-text-accent: #14532d;
+
+  --bg-canvas: var(--clp-surface);
+  --bg-surface: #e9efe3;
+  --bg-elevated: #fbfcf9;
+  --bg-subtle: #dce5d3;
+  --stage-bg: #0f1b13;
+  --text-primary: var(--clp-ink);
+  --text-secondary: #2e4a35;
+  --text-muted: var(--clp-muted);
+  --border-hairline: #cddac4;
+  --border-strong: #a7be9a;
+  --accent: #15803d;
+  --accent-hover: #166534;
+  --accent-soft: #dcfce7;
+  --accent-contrast: #ffffff;
+  --status-success: #15803d;
+  --status-warning: #854d0e;
+  --status-danger: #b91c1c;
+  --status-danger-contrast: #ffffff;
+  --radius-card: 1rem;
+  --radius-control: 0.75rem;
+  --radius-icon: 9999px;
+  --radius-sheet: 1.75rem;
+  --detail-drawer-bg: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+}
+
+/* 3. Terracotta Clay — Light */
+[data-theme="terracotta"] {
+  --clp-primary: #c2410c;
+  --clp-accent: #d97706;
+  --clp-splash: #fb923c;
+  --clp-ink: #431407;
+  --clp-muted: #9a3412;
+  --clp-surface: #fbf8f4;
+  --clp-text-accent: #8c2d0d;
+
+  --bg-canvas: var(--clp-surface);
+  --bg-surface: #f4ece3;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #e9ddd0;
+  --stage-bg: #1e130e;
+  --text-primary: var(--clp-ink);
+  --text-secondary: #5e2c1a;
+  --text-muted: var(--clp-muted);
+  --border-hairline: #e2d1c1;
+  --border-strong: #c9ae97;
+  --accent: #c2410c;
+  --accent-hover: #9a3412;
+  --accent-soft: #ffedd5;
+  --accent-contrast: #ffffff;
+  --status-success: #166534;
+  --status-warning: #92400e;
+  --status-danger: #991b1b;
+  --status-danger-contrast: #ffffff;
+  --radius-card: 0.75rem;
+  --radius-control: 0.5rem;
+  --radius-icon: 0.75rem;
+  --radius-sheet: 1.5rem;
+  --detail-drawer-bg: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+}
+
+/* 4. Botanical Dusk — Light */
+[data-theme="dusk"] {
+  --clp-primary: #7e22ce;
+  --clp-accent: #db2777;
+  --clp-splash: #c084fc;
+  --clp-ink: #3b0764;
+  --clp-muted: #6b21a8;
+  --clp-surface: #faf7fc;
+  --clp-text-accent: #6b21a8;
+
+  --bg-canvas: var(--clp-surface);
+  --bg-surface: #f2ebf7;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #e6daf0;
+  --stage-bg: #180926;
+  --text-primary: var(--clp-ink);
+  --text-secondary: #532675;
+  --text-muted: var(--clp-muted);
+  --border-hairline: #decce9;
+  --border-strong: #bfa3d4;
+  --accent: #7e22ce;
+  --accent-hover: #6b21a8;
+  --accent-soft: #f3e8ff;
+  --accent-contrast: #ffffff;
+  --status-success: #15803d;
+  --status-warning: #92400e;
+  --status-danger: #be123c;
+  --status-danger-contrast: #ffffff;
+  --radius-card: 0.75rem;
+  --radius-control: 0.5rem;
+  --radius-icon: 0.75rem;
+  --radius-sheet: 1.5rem;
+  --detail-drawer-bg: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+}
+
+/* 5. Minimal Mono — Light */
+[data-theme="mono"] {
+  --clp-primary: #18181b;
+  --clp-accent: #52525b;
+  --clp-splash: #a1a1aa;
+  --clp-ink: #09090b;
+  --clp-muted: #71717a;
+  --clp-surface: #f7f7f8;
+  --clp-text-accent: #18181b;
+
+  --bg-canvas: var(--clp-surface);
+  --bg-surface: #ededef;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #e2e2e5;
+  --stage-bg: #0f0f11;
+  --text-primary: var(--clp-ink);
+  --text-secondary: #3f3f46;
+  --text-muted: var(--clp-muted);
+  --border-hairline: #d4d4d8;
+  --border-strong: #a1a1aa;
+  --accent: #18181b;
+  --accent-hover: #27272a;
+  --accent-soft: #e4e4e7;
+  --accent-contrast: #ffffff;
+  --status-success: #166534;
+  --status-warning: #854d0e;
+  --status-danger: #991b1b;
+  --status-danger-contrast: #ffffff;
+  --radius-card: 0.5rem;
+  --radius-control: 0.375rem;
+  --radius-icon: 0.375rem;
+  --radius-sheet: 1.25rem;
+  --detail-drawer-bg: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+}
+
+/* 6. Modern Gallery — Light */
+[data-theme="modern-gallery"] {
+  --clp-primary: #1d4ed8;
+  --clp-accent: #2563eb;
+  --clp-splash: #0284c7;
+  --clp-ink: #09090b;
+  --clp-muted: #52525b;
+  --clp-surface: #ffffff;
+  --clp-text-accent: #1e40af;
+
+  --bg-canvas: var(--clp-surface);
+  --bg-surface: #f7f7f8;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #ececef;
+  --stage-bg: #0f1117;
+  --text-primary: var(--clp-ink);
+  --text-secondary: #3f3f46;
+  --text-muted: var(--clp-muted);
+  --border-hairline: #e4e4e7;
+  --border-strong: #c4c4cc;
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-soft: #eff4ff;
+  --accent-contrast: #ffffff;
+  --status-success: #15803d;
+  --status-warning: #a16207;
+  --status-danger: #b91c1c;
+  --status-danger-contrast: #ffffff;
+  --radius-card: 0.25rem;
+  --radius-control: 0.25rem;
+  --radius-icon: 0.25rem;
+  --radius-sheet: 0.75rem;
+  --detail-drawer-bg: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+}
+
+/* 7. Fire (Ember Hearth) — Light */
+[data-theme="ember-hearth"] {
+  --clp-primary: #b91c1c;
+  --clp-accent: #dc2626;
+  --clp-splash: #ea580c;
+  --clp-ink: #23130d;
+  --clp-muted: #694536;
+  --clp-surface: #fcf6f3;
+  --clp-text-accent: #991b1b;
+
+  --bg-canvas: var(--clp-surface);
+  --bg-surface: #f5e8e2;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #ebd7ce;
+  --stage-bg: #1c0b07;
+  --text-primary: var(--clp-ink);
+  --text-secondary: #522a20;
+  --text-muted: var(--clp-muted);
+  --border-hairline: #e4c9be;
+  --border-strong: #cba494;
+  --accent: #b91c1c;
+  --accent-hover: #991b1b;
+  --accent-soft: #fee2e2;
+  --accent-contrast: #ffffff;
+  --status-success: #166534;
+  --status-warning: #92400e;
+  --status-danger: #991b1b;
+  --status-danger-contrast: #ffffff;
+  --radius-card: 0.625rem;
+  --radius-control: 0.5rem;
+  --radius-icon: 0.5rem;
+  --radius-sheet: 1.5rem;
+  --detail-drawer-bg: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+}
+
+/* ============================================================================
+   DARK MODE SURFACE OVERRIDES
+   ============================================================================ */
+
+.dark,
+[data-mode="dark"] {
+  color-scheme: dark;
+  --clp-ink: #f8fafc;
+  --clp-muted: #94a3b8;
+  --clp-surface: #07161f;
+  --clp-text-accent: #7dd3fc;
+
+  --bg-canvas: var(--clp-surface);
+  --bg-surface: #0e222e;
+  --bg-elevated: #142c3b;
+  --bg-subtle: #1c394c;
+  --stage-bg: #041017;
+  --text-primary: var(--clp-ink);
+  --text-secondary: #cbd9e3;
+  --text-muted: var(--clp-muted);
+  --border-hairline: #1e3d4f;
+  --border-strong: #2f576e;
+  --accent: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-soft: #0f3045;
+  --accent-contrast: #072233;
+  --status-success: #4ade80;
+  --status-warning: #fbbf24;
+  --status-danger: #f87171;
+  --status-danger-contrast: #1a0707;
+  /* Horizontal Bar Overlay — Neutral Dark Grayscale Glass, Theme Icons & Non-Home Bylines/Descriptions */
+  --overlay-bar-bg: rgba(15, 17, 20, 0.36);
+  --overlay-bar-hover: rgba(18, 20, 24, 0.5);
+  --overlay-icon-bg: color-mix(in srgb, var(--accent) 22%, transparent);
+  --overlay-icon-color: var(--clp-text-accent);
+  --overlay-text: #f8fafc;
+  --overlay-text-muted: rgba(241, 245, 249, 0.92);
+  --overlay-eyebrow: var(--clp-text-accent);
+  --overlay-description-themed: color-mix(in srgb, var(--clp-text-accent) 85%, var(--overlay-text));
+  --detail-drawer-bg: color-mix(in srgb, var(--bg-elevated) 86%, transparent);
+}
+
+/* 1. Ocean & Sky — Dark */
+.dark[data-theme="ocean"],
+[data-mode="dark"][data-theme="ocean"] {
+  --clp-surface: #07161f;
+  --clp-text-accent: #7dd3fc;
+  --bg-canvas: var(--clp-surface);
+  --bg-surface: #0e222e;
+  --bg-elevated: #142c3b;
+  --bg-subtle: #1c394c;
+  --stage-bg: #041017;
+  --text-primary: var(--clp-ink);
+  --text-secondary: #cbd9e3;
+  --text-muted: var(--clp-muted);
+  --border-hairline: #1e3d4f;
+  --border-strong: #2f576e;
+  --accent: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-soft: #0f3045;
+  --accent-contrast: #072233;
+}
+
+/* 2. Forest Craft — Dark */
+.dark[data-theme="forest"],
+[data-mode="dark"][data-theme="forest"] {
+  --clp-surface: #0e1611;
+  --clp-text-accent: #a3e635;
+  --bg-canvas: var(--clp-surface);
+  --bg-surface: #16211a;
+  --bg-elevated: #1d2b22;
+  --bg-subtle: #26382d;
+  --stage-bg: #09100c;
+  --text-primary: var(--clp-ink);
+  --text-secondary: #c9d9c7;
+  --text-muted: var(--clp-muted);
+  --border-hairline: #283b2e;
+  --border-strong: #3d5745;
+  --accent: #84cc16;
+  --accent-hover: #a3e635;
+  --accent-soft: #1b2e18;
+  --accent-contrast: #0d1f0a;
+}
+
+/* 3. Terracotta Clay — Dark */
+.dark[data-theme="terracotta"],
+[data-mode="dark"][data-theme="terracotta"] {
+  --clp-surface: #171210;
+  --clp-text-accent: #fdba74;
+  --bg-canvas: var(--clp-surface);
+  --bg-surface: #211a17;
+  --bg-elevated: #2a211d;
+  --bg-subtle: #362a24;
+  --stage-bg: #110d0b;
+  --text-primary: var(--clp-ink);
+  --text-secondary: #dfd0c5;
+  --text-muted: var(--clp-muted);
+  --border-hairline: #3a2d26;
+  --border-strong: #544137;
+  --accent: #fb923c;
+  --accent-hover: #fdba74;
+  --accent-soft: #3b2013;
+  --accent-contrast: #1c0d06;
+}
+
+/* 4. Botanical Dusk — Dark */
+.dark[data-theme="dusk"],
+[data-mode="dark"][data-theme="dusk"] {
+  --clp-surface: #130c1c;
+  --clp-text-accent: #d8b4fe;
+  --bg-canvas: var(--clp-surface);
+  --bg-surface: #1c1329;
+  --bg-elevated: #251a36;
+  --bg-subtle: #312347;
+  --stage-bg: #0d0714;
+  --text-primary: var(--clp-ink);
+  --text-secondary: #d7c7e8;
+  --text-muted: var(--clp-muted);
+  --border-hairline: #36274d;
+  --border-strong: #513b73;
+  --accent: #c084fc;
+  --accent-hover: #d8b4fe;
+  --accent-soft: #311a4d;
+  --accent-contrast: #1a072b;
+}
+
+/* 5. Minimal Mono — Dark (Exact Contrast Inversion) */
+.dark[data-theme="mono"],
+[data-mode="dark"][data-theme="mono"] {
+  --clp-primary: #f4f4f5;
+  --clp-accent: #a1a1aa;
+  --clp-splash: #71717a;
+  --clp-ink: #fafafa;
+  --clp-muted: #a1a1aa;
+  --clp-surface: #09090b;
+  --clp-text-accent: #f4f4f5;
+
+  --bg-canvas: var(--clp-surface);
+  --bg-surface: #131316;
+  --bg-elevated: #1b1b1f;
+  --bg-subtle: #25252a;
+  --stage-bg: #060608;
+  --text-primary: var(--clp-ink);
+  --text-secondary: #d4d4d8;
+  --text-muted: var(--clp-muted);
+  --border-hairline: #27272a;
+  --border-strong: #3f3f46;
+  --accent: #f4f4f5;
+  --accent-hover: #ffffff;
+  --accent-soft: #27272a;
+  --accent-contrast: #09090b;
+}
+
+/* 6. Modern Gallery — Dark */
+.dark[data-theme="modern-gallery"],
+[data-mode="dark"][data-theme="modern-gallery"] {
+  --clp-primary: #60a5fa;
+  --clp-accent: #3b82f6;
+  --clp-splash: #38bdf8;
+  --clp-surface: #09090b;
+  --clp-text-accent: #93c5fd;
+
+  --bg-canvas: var(--clp-surface);
+  --bg-surface: #121215;
+  --bg-elevated: #18181c;
+  --bg-subtle: #232329;
+  --stage-bg: #070709;
+  --text-primary: var(--clp-ink);
+  --text-secondary: #d4d4d8;
+  --text-muted: var(--clp-muted);
+  --border-hairline: #27272a;
+  --border-strong: #3f3f46;
+  --accent: #60a5fa;
+  --accent-hover: #93c5fd;
+  --accent-soft: #172554;
+  --accent-contrast: #09090b;
+}
+
+/* 7. Fire (Ember Hearth) — Dark */
+.dark[data-theme="ember-hearth"],
+[data-mode="dark"][data-theme="ember-hearth"] {
+  --clp-primary: #fb923c;
+  --clp-accent: #f97316;
+  --clp-splash: #facc15;
+  --clp-surface: #140b0a;
+  --clp-text-accent: #fdba74;
+
+  --bg-canvas: var(--clp-surface);
+  --bg-surface: #1f1210;
+  --bg-elevated: #2a1815;
+  --bg-subtle: #38201b;
+  --stage-bg: #0f0706;
+  --text-primary: var(--clp-ink);
+  --text-secondary: #e2c6bc;
+  --text-muted: var(--clp-muted);
+  --border-hairline: #3d231d;
+  --border-strong: #5c352c;
+  --accent: #fb923c;
+  --accent-hover: #fdba74;
+  --accent-soft: #3d1d11;
+  --accent-contrast: #1a0b06;
+}
+
+/* =========================================================
+   CLP Design Labs — Typography & Copy Design Language
+   ========================================================= */
+
+@layer base {
+  html {
+    background-color: var(--clp-surface);
+    color: var(--clp-ink);
+    font-family: var(--clp-font-sans);
+    scroll-behavior: smooth;
+  }
+
+  /* Base Document Reading Ergonomics */
+  body {
+    font-family: var(--clp-font-sans);
+    font-size: 1rem;
+    line-height: 1.65;
+    color: var(--clp-ink);
+    background-color: var(--clp-surface);
+    margin: 0;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* 1. Brand Display & Hero Titles (Organic Craft) */
+  h1 {
+    font-family: var(--clp-font-serif);
+    font-variation-settings: "SOFT" 50, "WONK" 0;
+    font-size: clamp(2.125rem, 4vw, 3.25rem);
+    font-weight: 500;
+    line-height: 1.12;
+    letter-spacing: -0.025em;
+    color: var(--clp-ink);
+    text-wrap: balance;
+  }
+
+  /* 3. Structural Section Headings (Humanist Clarity) */
+  h2 {
+    font-family: var(--clp-font-sans);
+    font-size: clamp(1.5rem, 2.5vw, 2rem);
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.015em;
+    color: var(--clp-ink);
+    text-wrap: balance;
+  }
+
+  h3 {
+    font-family: var(--clp-font-sans);
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.01em;
+    color: var(--clp-ink);
+    text-wrap: balance;
+  }
+
+  h4 {
+    font-family: var(--clp-font-sans);
+    font-weight: 600;
+    color: var(--clp-ink);
+  }
+
+  /* 4. Long-Form Body Copy */
+  p {
+    font-family: var(--clp-font-sans);
+    font-size: 1rem;
+    font-weight: 400;
+    line-height: 1.65;
+    color: var(--clp-ink);
+    max-width: 65ch;
+  }
+
+  /* 5. Secondary, Meta & Caption Copy */
+  small {
+    font-family: var(--clp-font-sans);
+    font-size: 0.875rem;
+    font-weight: 400;
+    line-height: 1.55;
+    color: var(--clp-muted);
+  }
+
+  /* 6. Accessible Links & Inline Accents */
+  a {
+    color: var(--clp-text-accent);
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1.5px;
+    transition: opacity 150ms ease;
+  }
+
+  a:hover {
+    opacity: 0.82;
+  }
+
+  /* 7. Labs Precision: Specs, Tokens & Code */
+  code,
+  pre {
+    font-family: var(--clp-font-mono);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    font-weight: 400;
+    color: var(--clp-ink);
+  }
+
+  input, textarea, select, button {
+    font-family: var(--clp-font-sans);
+  }
+
+  input, textarea, select {
+    color: var(--clp-ink);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--clp-muted);
+    opacity: 0.85;
+  }
+
+  /* Dark Mode Optical Weight Compensation */
+  .dark body,
+  .dark p,
+  [data-mode="dark"] body,
+  [data-mode="dark"] p {
+    font-weight: 400;
+    letter-spacing: 0.005em;
+  }
+
+  .dark h2,
+  .dark h3,
+  .dark strong,
+  [data-mode="dark"] h2,
+  [data-mode="dark"] h3,
+  [data-mode="dark"] strong {
+    font-weight: 600;
+  }
+
+  .dark small,
+  [data-mode="dark"] small {
+    font-weight: 400;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--clp-text-accent);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* 1. Brand Display & Hero Titles (Organic Craft) */
+  .clp-display,
+  .font-display {
+    font-family: var(--clp-font-serif);
+    font-variation-settings: "SOFT" 50, "WONK" 0;
+    font-weight: 500;
+    line-height: 1.12;
+    letter-spacing: -0.025em;
+    color: var(--clp-ink);
+    text-wrap: balance;
+  }
+
+  .clp-display {
+    font-size: clamp(2.125rem, 4vw, 3.25rem);
+  }
+
+  /* 2. Editorial Lead / Tagline Copy & Editorial Quotes */
+  .clp-lead {
+    font-family: var(--clp-font-serif);
+    font-variation-settings: "SOFT" 50, "WONK" 0;
+    font-size: clamp(1.125rem, 1.8vw, 1.375rem);
+    font-weight: 400;
+    line-height: 1.5;
+    color: var(--clp-muted);
+    max-width: 60ch;
+  }
+
+  .clp-quote {
+    font-family: var(--clp-font-serif);
+    font-variation-settings: "SOFT" 50, "WONK" 0;
+    font-weight: 400;
+    line-height: 1.75;
+    color: var(--clp-ink);
+    max-width: 65ch;
+  }
+
+  /* 3. Structural Section Headings (Humanist Clarity) */
+  .clp-h2 {
+    font-family: var(--clp-font-sans);
+    font-size: clamp(1.5rem, 2.5vw, 2rem);
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.015em;
+    color: var(--clp-ink);
+    text-wrap: balance;
+  }
+
+  .clp-h3 {
+    font-family: var(--clp-font-sans);
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.01em;
+    color: var(--clp-ink);
+    text-wrap: balance;
+  }
+
+  /* 4. Long-Form Body Copy */
+  .clp-body {
+    font-family: var(--clp-font-sans);
+    font-size: 1rem;
+    font-weight: 400;
+    line-height: 1.65;
+    color: var(--clp-ink);
+    max-width: 65ch;
+  }
+
+  /* 5. Secondary, Meta & Caption Copy */
+  .clp-muted {
+    font-family: var(--clp-font-sans);
+    font-size: 0.875rem;
+    font-weight: 400;
+    line-height: 1.55;
+    color: var(--clp-muted);
+  }
+
+  /* 6. Accessible Links & Inline Accents */
+  .clp-link {
+    font-family: var(--clp-font-sans);
+    color: var(--clp-text-accent);
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1.5px;
+    transition: opacity 150ms ease;
+  }
+
+  .clp-link:hover {
+    opacity: 0.82;
+  }
+
+  /* Interactive text buttons/nav/footer items bound to accessible theme accent */
+  .clp-interactive-text {
+    color: var(--clp-muted);
+    transition: color 150ms ease;
+  }
+
+  .clp-interactive-text:hover,
+  .clp-interactive-text:focus-visible,
+  .clp-interactive-text[aria-current="page"],
+  .clp-interactive-text[aria-selected="true"] {
+    color: var(--clp-text-accent);
+  }
+
+  .clp-interactive-heading {
+    color: var(--clp-ink);
+    transition: color 150ms ease;
+  }
+
+  .clp-interactive-heading:hover,
+  .clp-interactive-heading:focus-visible {
+    color: var(--clp-text-accent);
+  }
+
+  /* 7. Labs Precision: Specs, Tokens, Badges & Code */
+  .clp-mono,
+  .font-mono-tabular {
+    font-family: var(--clp-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-weight: 400;
+    line-height: 1.5;
+  }
+
+  .clp-eyebrow {
+    font-family: var(--clp-font-mono);
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--clp-text-accent);
+  }
+
+  /* Dark Mode Optical Weight Compensation for Semantic Classes */
+  .dark .clp-body,
+  [data-mode="dark"] .clp-body {
+    font-weight: 400;
+    letter-spacing: 0.005em;
+  }
+
+  .dark .clp-h2,
+  .dark .clp-h3,
+  [data-mode="dark"] .clp-h2,
+  [data-mode="dark"] .clp-h3 {
+    font-weight: 600;
+  }
+
+  .dark .clp-muted,
+  [data-mode="dark"] .clp-muted {
+    font-weight: 400;
+  }
+}
+
+/* ============================================================================
+   ADAPTIVE SAFE AREAS, THEME OVERLAY BAR, DRM & REDUCED MOTION
+   ============================================================================ */
+
+.theme-section-overlay {
+  background-color: var(--overlay-bar-bg);
+  color: var(--overlay-text);
+  backdrop-filter: blur(10px) saturate(115%);
+  -webkit-backdrop-filter: blur(10px) saturate(115%);
+  transition: background-color 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.theme-section-overlay:hover {
+  background-color: var(--overlay-bar-hover);
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.drm-protected-frame {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.drm-protected-frame img {
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* =========================================================
+   CLP Design Labs — Image Live Motion Specification
+   ========================================================= */
+
+/* 1. Ambient Living Drift (Hero / Background Visuals) */
+@keyframes clp-ambient-drift {
+  0% {
+    transform: scale(1) translate3d(0%, 0%, 0);
+  }
+  50% {
+    transform: scale(1.06) translate3d(-1.2%, -0.8%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0%, 0%, 0);
+  }
+}
+
+.clp-img-ambient {
+  animation: clp-ambient-drift var(--clp-dur-ambient) var(--clp-ease-breath) infinite;
+  will-change: transform;
+}
+
+/* 2. Organic Scroll Reveal (Editorial / Story Visuals) */
+.clp-img-reveal {
+  opacity: 0;
+  transform: scale(1.04) translateY(16px);
+  filter: blur(6px);
+  will-change: transform, opacity, filter;
+  transition:
+    opacity var(--clp-dur-reveal) var(--clp-ease-organic),
+    transform var(--clp-dur-reveal) var(--clp-ease-organic),
+    filter var(--clp-dur-reveal) var(--clp-ease-organic);
+}
+
+.clp-img-reveal[data-visible="true"] {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  filter: blur(0);
+}
+
+/* 3. Interactive Hover Craft (Cards / Gallery Tiles) */
+.clp-img-interactive {
+  transition:
+    transform var(--clp-dur-hover) var(--clp-ease-organic),
+    opacity 500ms ease;
+  will-change: transform;
+}
+
+.group:hover .clp-img-interactive {
+  transform: scale(1.045);
+}
+
+/* Theme-Synced Splash Sheen Overlay on Hover */
+.clp-img-sheen {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--clp-splash) 22%, transparent) 0%,
+    transparent 60%
+  );
+  opacity: 0;
+  transition: opacity var(--clp-dur-hover) var(--clp-ease-organic);
+  pointer-events: none;
+}
+
+.group:hover .clp-img-sheen {
+  opacity: 1;
+}
+
+/* =========================================================
+   Accessibility: Reduced Motion Safeguard
+   ========================================================= */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .clp-img-ambient {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .clp-img-reveal {
+    transform: none !important;
+    filter: none !important;
+    transition: opacity 250ms ease !important;
+  }
+
+  .clp-img-interactive,
+  .group:hover .clp-img-interactive {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+.reduced-motion *,
+.reduced-motion *::before,
+.reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+.reduced-motion .clp-img-ambient {
+  animation: none !important;
+  transform: none !important;
+}
+
+.reduced-motion .clp-img-reveal {
+  transform: none !important;
+  filter: none !important;
+  transition: opacity 250ms ease !important;
+}
+
+.reduced-motion .clp-img-interactive,
+.reduced-motion .group:hover .clp-img-interactive {
+  transform: none !important;
+  transition: none !important;
+}

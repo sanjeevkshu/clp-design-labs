@@ -1,0 +1,262 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrapCurator() {
+      return isVerifiedUser() && request.auth.token.email == 'sanjeevkshu@gmail.com';
+    }
+
+    function isCurator() {
+      return isBootstrapCurator() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'curator'
+      );
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'role', 'bio', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000)) &&
+        data.role in ['curator', 'collaborator'] &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCollection(data) {
+      return data.keys().hasAll(['title', 'sourceType', 'visibility', 'authorId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'description', 'coverUrl', 'sourceType', 'driveFolderId', 'visibility', 'authorId', 'createdAt', 'updatedAt']) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 600)) &&
+        (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 2000)) &&
+        data.sourceType in ['manual', 'google_drive'] &&
+        (!('driveFolderId' in data) || (data.driveFolderId is string && data.driveFolderId.size() <= 256)) &&
+        data.visibility == 'public' &&
+        isValidId(data.authorId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMediaItem(data) {
+      return data.keys().hasAll([
+          'title', 'mediaType', 'mediaUrl', 'embedProvider', 'altText',
+          'rightsNotice', 'watermarkEnabled', 'isLiveNow', 'status',
+          'authorId', 'authorName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'mediaType', 'mediaUrl', 'thumbnailUrl', 'embedProvider', 'externalId',
+          'altText', 'collectionId', 'poemTitle', 'poemBody', 'artistNotes', 'storybookPages',
+          'mediumLabel', 'dimensionsOrDuration', 'yearCreated', 'tags', 'rightsNotice',
+          'watermarkEnabled', 'isLiveNow', 'status', 'authorId', 'authorName',
+          'moderationNote', 'moderatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.mediaType in ['image', 'video', 'storybook', 'audio', 'livestream'] &&
+        data.mediaUrl is string && data.mediaUrl.size() >= 1 && data.mediaUrl.size() <= 2000 &&
+        (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 2000)) &&
+        data.embedProvider in ['direct', 'youtube', 'vimeo', 'hls', 'google_drive'] &&
+        (!('externalId' in data) || (data.externalId is string && data.externalId.size() <= 256)) &&
+        data.altText is string && data.altText.size() >= 3 && data.altText.size() <= 400 &&
+        (!('collectionId' in data) || (data.collectionId is string && data.collectionId.size() <= 128)) &&
+        (!('poemTitle' in data) || (data.poemTitle is string && data.poemTitle.size() <= 160)) &&
+        (!('poemBody' in data) || (data.poemBody is string && data.poemBody.size() <= 6000)) &&
+        (!('artistNotes' in data) || (data.artistNotes is string && data.artistNotes.size() <= 2000)) &&
+        (!('storybookPages' in data) || (
+          data.storybookPages is list &&
+          data.storybookPages.size() <= 24 &&
+          (data.storybookPages.size() == 0 || data.storybookPages[0] is map)
+        )) &&
+        (!('mediumLabel' in data) || (data.mediumLabel is string && data.mediumLabel.size() <= 120)) &&
+        (!('dimensionsOrDuration' in data) || (data.dimensionsOrDuration is string && data.dimensionsOrDuration.size() <= 80)) &&
+        (!('yearCreated' in data) || (data.yearCreated is string && data.yearCreated.size() <= 16)) &&
+        (!('tags' in data) || (
+          data.tags is list &&
+          data.tags.size() <= 10 &&
+          (data.tags.size() == 0 || data.tags[0] is string)
+        )) &&
+        data.rightsNotice is string && data.rightsNotice.size() >= 1 && data.rightsNotice.size() <= 200 &&
+        data.watermarkEnabled is bool &&
+        data.isLiveNow is bool &&
+        data.status in ['pending', 'approved', 'revision_requested', 'archived'] &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
+        (!('moderationNote' in data) || (data.moderationNote is string && data.moderationNote.size() <= 800)) &&
+        (!('moderatedBy' in data) || (data.moderatedBy is string && data.moderatedBy.size() <= 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudioSettings(data) {
+      return data.keys().hasAll(['studioName', 'artistName', 'watermarkLabel', 'defaultThemeId', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['studioName', 'artistName', 'artistTagline', 'watermarkLabel', 'defaultThemeId', 'updatedBy', 'updatedAt']) &&
+        data.studioName is string && data.studioName.size() >= 1 && data.studioName.size() <= 80 &&
+        data.artistName is string && data.artistName.size() >= 1 && data.artistName.size() <= 100 &&
+        (!('artistTagline' in data) || (data.artistTagline is string && data.artistTagline.size() <= 280)) &&
+        data.watermarkLabel is string && data.watermarkLabel.size() >= 1 && data.watermarkLabel.size() <= 100 &&
+        data.defaultThemeId in ['ocean', 'forest', 'terracotta', 'dusk', 'mono', 'modern-gallery', 'ember-hearth', 'warm-atelier', 'midnight-studio', 'botanical-sketchbook', 'aquatic-drift'] &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    // Users collection (PII isolated to owner or curator)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isCurator());
+      allow list: if isCurator();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().role == 'collaborator' || (incoming().role == 'curator' && isBootstrapCurator()));
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'bio', 'updatedAt'])) ||
+          (isCurator() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']))
+        );
+
+      allow delete: if false;
+    }
+
+    // Public curated collections / albums
+    match /collections/{collectionId} {
+      allow get: if isValidId(collectionId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+
+      allow create: if isVerifiedUser() &&
+        isValidId(collectionId) &&
+        isValidCollection(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(collectionId) &&
+        isValidCollection(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isCurator() || existing().authorId == request.auth.uid) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'coverUrl', 'driveFolderId', 'updatedAt']);
+
+      allow delete: if isVerifiedUser() && isValidId(collectionId) && (isCurator() || existing().authorId == request.auth.uid);
+    }
+
+    // Exhibition media items (public view restricted strictly to approved works)
+    match /media_items/{mediaId} {
+      allow get: if isValidId(mediaId) && (
+        existing().status == 'approved' ||
+        (isSignedIn() && (existing().authorId == request.auth.uid || isCurator()))
+      );
+
+      allow list: if existing().status == 'approved' ||
+        (isSignedIn() && (existing().authorId == request.auth.uid || isCurator()));
+
+      allow create: if isVerifiedUser() &&
+        isValidId(mediaId) &&
+        isValidMediaItem(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          (isCurator() && incoming().status in ['approved', 'pending']) ||
+          (
+            incoming().status == 'pending' &&
+            (!('moderationNote' in incoming()) || incoming().moderationNote == '') &&
+            (!('moderatedBy' in incoming()) || incoming().moderatedBy == '')
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(mediaId) &&
+        isValidMediaItem(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Curator moderation & full curation edit
+          (
+            isCurator() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'mediaType', 'mediaUrl', 'thumbnailUrl', 'embedProvider', 'externalId',
+              'altText', 'collectionId', 'poemTitle', 'poemBody', 'artistNotes', 'storybookPages',
+              'mediumLabel', 'dimensionsOrDuration', 'yearCreated', 'tags', 'rightsNotice',
+              'watermarkEnabled', 'isLiveNow', 'status', 'moderationNote', 'moderatedBy', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Collaborator revising their own unapproved submission (terminal-state locked once approved/archived)
+          (
+            existing().authorId == request.auth.uid &&
+            existing().status in ['pending', 'revision_requested'] &&
+            incoming().status == 'pending' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'mediaType', 'mediaUrl', 'thumbnailUrl', 'embedProvider', 'externalId',
+              'altText', 'collectionId', 'poemTitle', 'poemBody', 'artistNotes', 'storybookPages',
+              'mediumLabel', 'dimensionsOrDuration', 'yearCreated', 'tags', 'rightsNotice',
+              'watermarkEnabled', 'isLiveNow', 'status', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(mediaId) &&
+        (isCurator() || (existing().authorId == request.auth.uid && existing().status in ['pending', 'revision_requested']));
+    }
+
+    // Studio branding & default theme settings
+    match /studio_settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'public_profile';
+      allow list: if false;
+
+      allow create, update: if isVerifiedUser() &&
+        isValidId(settingId) &&
+        settingId == 'public_profile' &&
+        isValidStudioSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        isCurator();
+
+      allow delete: if false;
+    }
+  }
+}

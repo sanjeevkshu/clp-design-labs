@@ -1,0 +1,290 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account and RBAC role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Authentication user UID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Public artist or collaborator name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "Private user email address."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Profile avatar URL."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["curator", "collaborator"],
+          "description": "Access control role."
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Short artist biography."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "MediaCollection": {
+      "title": "MediaCollection",
+      "description": "Curated exhibition album or synced Google Drive folder.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "coverUrl": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["manual", "google_drive"]
+        },
+        "driveFolderId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"]
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "sourceType", "visibility", "authorId", "createdAt", "updatedAt"]
+    },
+    "MediaItem": {
+      "title": "MediaItem",
+      "description": "Unified creative media record across illustrations, videos, story books, audio clips, and live streams with poetic writeups and digital rights metadata.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["image", "video", "storybook", "audio", "livestream"]
+        },
+        "mediaUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "embedProvider": {
+          "type": "string",
+          "enum": ["direct", "youtube", "vimeo", "hls", "google_drive"]
+        },
+        "externalId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "altText": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 400
+        },
+        "collectionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "poemTitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "poemBody": {
+          "type": "string",
+          "maxLength": 6000
+        },
+        "artistNotes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "storybookPages": {
+          "type": "array",
+          "description": "Up to 24 illustrated storybook pages with captions and stanzas."
+        },
+        "mediumLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "dimensionsOrDuration": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "yearCreated": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 10 descriptive tags."
+        },
+        "rightsNotice": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "watermarkEnabled": {
+          "type": "boolean"
+        },
+        "isLiveNow": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "revision_requested", "archived"]
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "moderationNote": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "moderatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "mediaType",
+        "mediaUrl",
+        "embedProvider",
+        "altText",
+        "rightsNotice",
+        "watermarkEnabled",
+        "isLiveNow",
+        "status",
+        "authorId",
+        "authorName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudioSettings": {
+      "title": "StudioSettings",
+      "description": "Publicly visible studio branding and default theme settings managed by curators.",
+      "type": "object",
+      "properties": {
+        "studioName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "artistName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "artistTagline": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "watermarkLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "defaultThemeId": {
+          "type": "string",
+          "enum": ["ocean", "forest", "terracotta", "dusk", "mono", "modern-gallery", "ember-hearth", "warm-atelier", "midnight-studio", "botanical-sketchbook", "aquatic-drift"]
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["studioName", "artistName", "watermarkLabel", "defaultThemeId", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles and curator/collaborator RBAC assignments."
+    },
+    "/collections/{collectionId}": {
+      "schema": { "$ref": "#/entities/MediaCollection" },
+      "description": "Publicly browsable curated albums and synced Google Drive folders."
+    },
+    "/media_items/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaItem" },
+      "description": "Exhibition media items; public read limited to approved status, contributor uploads enter pending queue, curators moderate."
+    },
+    "/studio_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/StudioSettings" },
+      "description": "Studio branding and default theme configuration managed by curators."
+    }
+  }
+}
