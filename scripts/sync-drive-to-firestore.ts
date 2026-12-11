@@ -249,6 +249,7 @@ function writeGitHubStepSummary(lines: string[]): void {
 }
 
 async function run(): Promise<void> {
+  const preMintedAccessToken = (process.env.GOOGLE_ACCESS_TOKEN || '').trim();
   const rawServiceAccount = process.env.GOOGLE_SERVICE_ACCOUNT_JSON || '';
   const rawRootFolder = process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID || '';
   const dryRun = (process.env.CLP_SYNC_DRY_RUN || '').toLowerCase() === 'true';
@@ -258,9 +259,9 @@ async function run(): Promise<void> {
     .slice(0, 128);
   const authorName = process.env.CLP_SYNC_AUTHOR_NAME || DEFAULT_SYNC_AUTHOR_NAME;
 
-  if (!rawServiceAccount.trim()) {
+  if (!preMintedAccessToken && !rawServiceAccount.trim()) {
     throw new Error(
-      'Missing GOOGLE_SERVICE_ACCOUNT_JSON environment secret. Configure it in GitHub Repository Settings → Secrets and variables → Actions.'
+      'Missing Google Cloud credentials. Configure keyless Workload Identity Federation (GCP_WORKLOAD_IDENTITY_PROVIDER + GCP_SERVICE_ACCOUNT_EMAIL) or GOOGLE_SERVICE_ACCOUNT_JSON in GitHub Actions.'
     );
   }
 
@@ -285,15 +286,16 @@ async function run(): Promise<void> {
     );
   }
 
-  const serviceAccount = parseServiceAccountJson(rawServiceAccount);
   console.log(
-    `[CLP Drive Sync] Starting ${dryRun ? 'DRY-RUN ' : ''}sync for project "${projectId}" (database "${databaseId}")...`
+    `[CLP Drive Sync] Starting ${dryRun ? 'DRY-RUN ' : ''}sync for project "${projectId}" (database "${databaseId}") via ${preMintedAccessToken ? 'keyless OIDC/WIF token' : 'service account JWT'}...`
   );
 
-  const accessToken = await mintGoogleAccessToken(serviceAccount, [
-    DRIVE_READONLY_SCOPE,
-    FIRESTORE_SCOPE,
-  ]);
+  const accessToken = preMintedAccessToken
+    ? preMintedAccessToken
+    : await mintGoogleAccessToken(parseServiceAccountJson(rawServiceAccount), [
+        DRIVE_READONLY_SCOPE,
+        FIRESTORE_SCOPE,
+      ]);
 
   const scan = await scanDriveFolderTree(accessToken, rootFolderId);
   console.log(

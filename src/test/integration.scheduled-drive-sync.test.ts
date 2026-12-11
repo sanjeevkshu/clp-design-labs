@@ -164,15 +164,19 @@ describe('Integration — Scheduled Google Drive Sync & Idempotent Diff Engine',
     expect(parsed.createdAt).toBe('2026-12-11T08:00:00.000Z');
   });
 
-  it('configures scheduled GitHub Actions drive-sync workflow with least privilege, concurrency, and optimal cron', () => {
+  it('configures scheduled GitHub Actions drive-sync workflow with keyless WIF OIDC, least privilege, concurrency, and optimal cron', () => {
     const workflowPath = path.resolve(process.cwd(), '.github/workflows/drive-sync.yml');
     const yml = fs.readFileSync(workflowPath, 'utf8');
     expect(yml).toContain('schedule:');
     expect(yml).toContain("cron: '17 */2 * * *'");
     expect(yml).toContain('workflow_dispatch:');
     expect(yml).toContain('contents: read');
+    expect(yml).toContain('id-token: write');
     expect(yml).toContain('concurrency:');
-    expect(yml).toContain('GOOGLE_SERVICE_ACCOUNT_JSON');
+    expect(yml).toContain('google-github-actions/auth@v2');
+    expect(yml).toContain('GCP_WORKLOAD_IDENTITY_PROVIDER');
+    expect(yml).toContain('GCP_SERVICE_ACCOUNT_EMAIL');
+    expect(yml).toContain('GOOGLE_ACCESS_TOKEN');
     expect(yml).toContain('GOOGLE_DRIVE_ROOT_FOLDER_ID');
   });
 });

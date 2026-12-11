@@ -5,12 +5,10 @@ name: Scheduled Google Drive Sync
 # - Consumes ~360 runs/month (~10-15s each, billed at 1 min = ~360 min/month, only ~18% of
 #   GitHub Free's 2,000 private-repo minutes/month; unlimited on public repos).
 # - Unchanged Drive files perform ZERO Firestore writes (diff-only upsert).
-# - Adjust frequency in one line if desired:
-#     Hourly (~720 min/mo):        "17 * * * *"
-#     Every 2 hours (~360 min/mo): "17 */2 * * *"  (recommended default)
-#     Every 6 hours (~120 min/mo): "17 */6 * * *"
-# - For immediate updates at any time, use the in-app Collaborate → Google Drive Sync modal
-#   or trigger this workflow manually via "Run workflow" below.
+# - Authentication (Keyless Recommended — works when org policies block Service Account JSON keys):
+#     Uses Google Cloud Workload Identity Federation (OIDC) via google-github-actions/auth@v2
+#     when GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_SERVICE_ACCOUNT_EMAIL are configured
+#     (in GitHub Secrets or Variables). Falls back to GOOGLE_SERVICE_ACCOUNT_JSON if provided.
 
 on:
   schedule:
@@ -25,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: clp-google-drive-sync
@@ -44,10 +43,21 @@ jobs:
         with:
           node-version: 22
 
+      - name: Authenticate to Google Cloud (Keyless Workload Identity Federation)
+        id: gcp_auth
+        if: ${{ (secrets.GCP_WORKLOAD_IDENTITY_PROVIDER != '' || vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '') && (secrets.GCP_SERVICE_ACCOUNT_EMAIL != '' || vars.GCP_SERVICE_ACCOUNT_EMAIL != '') }}
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT_EMAIL || vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+          token_format: access_token
+          access_token_scopes: 'https://www.googleapis.com/auth/drive.readonly,https://www.googleapis.com/auth/datastore'
+
       - name: Run headless Google Drive → Firestore sync
         env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.gcp_auth.outputs.access_token }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
-          GOOGLE_DRIVE_ROOT_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_ROOT_FOLDER_ID }}
+          GOOGLE_DRIVE_ROOT_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_ROOT_FOLDER_ID || vars.GOOGLE_DRIVE_ROOT_FOLDER_ID }}
           FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
           FIREBASE_DATABASE_ID: ${{ vars.FIREBASE_DATABASE_ID }}
           CLP_SYNC_DRY_RUN: ${{ inputs.dry_run || 'false' }}

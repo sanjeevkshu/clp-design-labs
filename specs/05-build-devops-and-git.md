@@ -69,10 +69,12 @@ A ready-to-run GitHub Actions workflow is included at `.github/workflows/ci.yml`
 
 ### Scheduled Google Drive Sync Pipeline (`.github/workflows/drive-sync.yml`)
 Runs every **2 hours (`17 */2 * * *`)** plus manual `workflow_dispatch` directly on GitHub Actions using zero npm install overhead (`npx --yes tsx@4 scripts/sync-drive-to-firestore.ts`):
-- **Required GitHub Repository Secrets** (*Settings → Secrets and variables → Actions → Secrets*):
-  1. `GOOGLE_SERVICE_ACCOUNT_JSON` — JSON key (raw or base64) for a GCP Service Account granted **Cloud Datastore User** on your Firebase project and **Viewer** access to your shared `clp-design-lab` Google Drive folder.
-  2. `GOOGLE_DRIVE_ROOT_FOLDER_ID` — Folder ID or full share URL of your root `clp-design-lab` Google Drive folder.
-- **Optional GitHub Repository Variables** (*Variables* tab, auto-read from `firebase-applet-config.json` by default): `FIREBASE_PROJECT_ID`, `FIREBASE_DATABASE_ID`.
+- **Recommended Auth — Keyless Workload Identity Federation (OIDC):** Works even when `iam.disableServiceAccountKeyCreation` blocks JSON key creation. Configure in GitHub *Settings → Secrets and variables → Actions* (Secrets or Variables):
+  1. `GCP_WORKLOAD_IDENTITY_PROVIDER` — Full provider resource name (`projects/<PROJECT_NUMBER>/locations/global/workloadIdentityPools/github-pool/providers/github-provider`).
+  2. `GCP_SERVICE_ACCOUNT_EMAIL` — Service account email (`clp-drive-sync@gen-lang-client-0412707352.iam.gserviceaccount.com`) granted **Cloud Datastore User** and **Viewer** access to your shared `clp-design-lab` Drive folder.
+  3. `GOOGLE_DRIVE_ROOT_FOLDER_ID` — Folder ID or full share URL of your root `clp-design-lab` Google Drive folder.
+- **Fallback Auth (Non-restricted projects only):** `GOOGLE_SERVICE_ACCOUNT_JSON` secret is still supported if WIF is not configured.
+- **Optional GitHub Repository Variables** (*auto-read from `firebase-applet-config.json` by default*): `FIREBASE_PROJECT_ID`, `FIREBASE_DATABASE_ID`.
 
 ---
 
