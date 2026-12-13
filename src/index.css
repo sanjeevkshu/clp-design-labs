@@ -804,6 +804,52 @@
     color: var(--clp-text-accent);
   }
 
+  /* Compact Horizontal Overlay Typography Spec (Reclaims ~35% more unobstructed artwork space) */
+  .clp-overlay-eyebrow {
+    font-family: var(--clp-font-mono);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1.3;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--overlay-eyebrow);
+  }
+
+  .clp-overlay-title-domain {
+    font-family: var(--clp-font-sans);
+    font-size: clamp(1.25rem, 2vw, 1.625rem);
+    font-weight: 600;
+    line-height: 1.18;
+    letter-spacing: -0.015em;
+    color: var(--overlay-text);
+    text-wrap: balance;
+  }
+
+  .clp-overlay-title-category {
+    font-family: var(--clp-font-sans);
+    font-size: clamp(1.125rem, 1.75vw, 1.45rem);
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.012em;
+    color: var(--overlay-text);
+    text-wrap: balance;
+  }
+
+  .clp-overlay-desc {
+    font-family: var(--clp-font-sans);
+    font-size: 0.8125rem;
+    font-weight: 400;
+    line-height: 1.4;
+    color: var(--overlay-description-themed);
+    max-width: 65ch;
+  }
+
+  @media (min-width: 640px) {
+    .clp-overlay-desc {
+      font-size: 0.875rem;
+    }
+  }
+
   /* Dark Mode Optical Weight Compensation for Semantic Classes */
   .dark .clp-body,
   [data-mode="dark"] .clp-body {

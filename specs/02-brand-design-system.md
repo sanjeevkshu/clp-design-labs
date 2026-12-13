@@ -59,11 +59,15 @@ These rules govern `.theme-section-overlay` across `HomePortalFlow.tsx`, `Domain
    - **Blur:** `backdrop-filter: blur(10px) saturate(115%)`.
    - **Rule:** Never tint the overlay bar background with the selected theme's color hue.
 2. **Zero Text Shadow:** Remove/forbid `text-shadow` on all titles and overlays across every page.
-3. **Neutral Card/Overlay Titles:** Titles always bind to `--overlay-text` (`#0f172a` Light / `#f8fafc` Dark), detached from theme hue.
-4. **Theme-Bound Overlay Icons:** All overlay bar icons across every page bind to `--overlay-icon-bg` and `--overlay-icon-color` (`var(--clp-text-accent)`).
-5. **Contextual Byline & Description Theme Binding:**
-   - **Domain, Category & Collaborate Pages (all non-Home pages):** Small eyebrow/byline positioned above the title binds to `--overlay-eyebrow` (`var(--clp-text-accent)`), and card overlay descriptions bind to `--overlay-description-themed`.
-   - **Home Page:** Card descriptions remain neutral (`--overlay-text-muted`).
+3. **Strictly Light/Dark-Hooked Overlay Text:** All horizontal overlay eyebrows (`--overlay-eyebrow`), titles (`--overlay-text`), and descriptions (`--overlay-text-muted` / `--overlay-description-themed`) remain strictly neutral Light/Dark inks detached from theme hue.
+4. **Theme-Bound Overlay Icons & CTAs:** All overlay bar icons (`--overlay-icon-bg`, `--overlay-icon-color`) and active Play/Stop CTAs (`--accent`) bind to the active theme.
+5. **Compact Horizontal Overlay Typography Spec (Reclaims ~35% more vertical visual canvas):**
+   - **Bar Rhythm:** `py-2.5 sm:py-3.5`, `space-y-0.5`, `36px–40px` icon badge (`40px` min tap targets preserved on all Play/Stop and navigation buttons).
+   - **Eyebrow (`.clp-overlay-eyebrow`):** `11px` (`0.6875rem`), `line-height: 1.3`, uppercase tracked `0.08em`.
+   - **Domain / Portal Title (`.clp-overlay-title-domain`):** `clamp(1.25rem, 2vw, 1.625rem)` (`20px–26px`), `line-height: 1.18`.
+   - **Category Landing Title (`.clp-overlay-title-category`):** `clamp(1.125rem, 1.75vw, 1.45rem)` (`18px–23px`), `line-height: 1.2`.
+   - **Description (`.clp-overlay-desc`):** `13px sm:14px` (`0.8125rem sm:0.875rem`), `line-height: 1.4`, single-line clamped on tablet/desktop (`line-clamp-2 sm:line-clamp-1`).
+   - **Home Hero Exception:** Home Slide 1 retains `Fraunces` `.clp-display` hero prominence for brand presence.
 
 ---
 

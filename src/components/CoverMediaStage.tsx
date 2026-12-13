@@ -1,23 +1,21 @@
-import React, { useEffect, useRef } from 'react';
-import { Play, Square, Volume2, VolumeX, X } from 'lucide-react';
-import { buildDriveDirectStreamUrl } from '../lib/drive';
-import { extractEmbedUrl, type MediaItem } from '../types/media';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Play, Square, Volume2, VolumeX } from 'lucide-react';
+import { buildDriveDirectStreamUrls } from '../lib/drive';
+import { getCoverPosterMeta } from '../lib/coverResolver';
+import type { MediaItem } from '../types/media';
 import { ProtectedMediaFrame } from './ProtectedMediaFrame';
 
-/** Short preview cap (seconds) for video swimlane covers when streaming. */
-export const COVER_VIDEO_PREVIEW_MAX_SECONDS = 10;
-
-export function resolveCoverDirectStreamUrl(item?: MediaItem): string | null {
-  if (!item) return null;
+export function resolveCoverDirectStreamUrls(item?: MediaItem): string[] {
+  if (!item) return [];
   if (item.embedProvider === 'google_drive') {
-    return buildDriveDirectStreamUrl(item.externalId || item.mediaUrl);
+    const formatHint = getCoverPosterMeta(item).format;
+    return buildDriveDirectStreamUrls(item.externalId || item.mediaUrl, formatHint);
   }
-  return item.mediaUrl || null;
+  return item.mediaUrl ? [item.mediaUrl] : [];
 }
 
-export function resolveCoverEmbedPreviewUrl(item?: MediaItem): string | null {
-  if (!item) return null;
-  return extractEmbedUrl(item.mediaUrl, item.embedProvider);
+export function resolveCoverDirectStreamUrl(item?: MediaItem): string | null {
+  return resolveCoverDirectStreamUrls(item)[0] || null;
 }
 
 interface CoverMediaBackdropProps {
@@ -32,21 +30,22 @@ interface CoverMediaBackdropProps {
   videoCover?: MediaItem;
   isVideoPlaying?: boolean;
   isVideoMuted?: boolean;
-  videoStreamFailed?: boolean;
-  onVideoStreamError?: () => void;
   onVideoPlayingChange?: (playing: boolean) => void;
   audioCover?: MediaItem;
-  audioEmbedFallbackOpen?: boolean;
-  onCloseAudioEmbedFallback?: () => void;
+  isAudioPlaying?: boolean;
+  isAudioMuted?: boolean;
+  onAudioPlayingChange?: (playing: boolean) => void;
   onProtectionNotice: (message: string) => void;
 }
 
 /**
- * Full-viewport background cover frame with poster-first priority:
+ * Full-viewport background cover frame with strict in-place, poster-first playback:
  * 1. Always renders the crisp static `poster.*` image first via ProtectedMediaFrame.
- * 2. Streams associated cover video (`poster.webm` / `poster.mp4` / etc.) ONLY when the user
- *    activates Play; stopping or finishing unmounts the stream and restores the poster cleanly.
- * 3. Includes resilient Google Drive `/preview` iframe fallbacks for video and audio streams.
+ * 2. Video plays strictly in-place (edge-to-edge `<video>` directly in the poster slot,
+ *    zero modal/container) and immediately restores the poster image on completion or Stop.
+ * 3. Audio plays strictly in-place via a self-contained hidden `<audio>` element (zero
+ *    modal, floating card, or mini-player popup) while keeping the poster untouched, and
+ *    automatically resets to Play on completion or Stop.
  */
 export function CoverMediaBackdrop({
   src,
@@ -60,39 +59,84 @@ export function CoverMediaBackdrop({
   videoCover,
   isVideoPlaying = false,
   isVideoMuted = false,
-  videoStreamFailed = false,
-  onVideoStreamError,
   onVideoPlayingChange,
   audioCover,
-  audioEmbedFallbackOpen = false,
-  onCloseAudioEmbedFallback,
+  isAudioPlaying = false,
+  isAudioMuted = false,
+  onAudioPlayingChange,
   onProtectionNotice,
 }: CoverMediaBackdropProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const directVideoUrl = resolveCoverDirectStreamUrl(videoCover);
-  const videoEmbedUrl = resolveCoverEmbedPreviewUrl(videoCover);
-  const audioEmbedUrl = resolveCoverEmbedPreviewUrl(audioCover);
-  const showNativeVideo = Boolean(
-    videoCover && directVideoUrl && !videoStreamFailed && isActive && isVideoPlaying
-  );
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  // Start native HTML5 video playback when mounted via Play; sync mute live
+  const videoUrls = useMemo(() => resolveCoverDirectStreamUrls(videoCover), [videoCover]);
+  const audioUrls = useMemo(() => resolveCoverDirectStreamUrls(audioCover), [audioCover]);
+
+  const [videoAttemptIdx, setVideoAttemptIdx] = useState(0);
+  const [audioAttemptIdx, setAudioAttemptIdx] = useState(0);
+
+  const activeVideoUrl = videoUrls[videoAttemptIdx] || null;
+  const activeAudioUrl = audioUrls[audioAttemptIdx] || null;
+
+  const showInPlaceVideo = Boolean(videoCover && activeVideoUrl && isActive && isVideoPlaying);
+  const playInPlaceAudio = Boolean(audioCover && activeAudioUrl && isActive && isAudioPlaying);
+
+  // Reset attempt cursor whenever a new playback session starts or cover asset changes
+  useEffect(() => {
+    if (!isVideoPlaying) {
+      setVideoAttemptIdx(0);
+    }
+  }, [isVideoPlaying, videoCover?.id]);
+
+  useEffect(() => {
+    if (!isAudioPlaying) {
+      setAudioAttemptIdx(0);
+    }
+  }, [isAudioPlaying, audioCover?.id]);
+
+  // Start / sync in-place HTML5 video playback
   useEffect(() => {
     const el = videoRef.current;
-    if (!el || !showNativeVideo) return;
+    if (!el || !showInPlaceVideo) return;
 
     el.muted = isVideoMuted;
     const playPromise = el.play();
     if (playPromise && typeof playPromise.catch === 'function') {
       playPromise.catch(() => {
-        // Fallback to muted playback if browser autoplay policy requires muted first
         el.muted = true;
         el.play().catch(() => {
           onVideoPlayingChange?.(false);
         });
       });
     }
-  }, [isVideoMuted, onVideoPlayingChange, showNativeVideo]);
+  }, [activeVideoUrl, isVideoMuted, onVideoPlayingChange, showInPlaceVideo]);
+
+  // Start / sync in-place HTML5 audio playback (zero floating container)
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el || !playInPlaceAudio) return;
+
+    el.muted = isAudioMuted;
+    const playPromise = el.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch((err) => {
+        if (err && typeof err === 'object' && 'name' in err && err.name === 'NotSupportedError') {
+          if (audioAttemptIdx + 1 < audioUrls.length) {
+            setAudioAttemptIdx((i) => i + 1);
+            return;
+          }
+        }
+        onAudioPlayingChange?.(false);
+      });
+    }
+  }, [
+    activeAudioUrl,
+    audioAttemptIdx,
+    audioUrls.length,
+    isAudioMuted,
+    onAudioPlayingChange,
+    playInPlaceAudio,
+  ]);
 
   return (
     <div className="absolute inset-0 overflow-hidden">
@@ -104,17 +148,18 @@ export function CoverMediaBackdrop({
         watermarkLabel={watermarkLabel}
         watermarkEnabled={watermarkEnabled}
         showCornerMark={false}
-        motion={showNativeVideo ? 'static' : 'ambient'}
+        motion={showInPlaceVideo ? 'static' : 'ambient'}
         priority={priority}
         onProtectionNotice={onProtectionNotice}
         className="w-full h-full"
       />
 
-      {/* Native HTML5 cover video stream — mounted only while playing; Stop restores poster immediately */}
-      {showNativeVideo && directVideoUrl && videoCover && (
+      {/* In-place edge-to-edge HTML5 cover video — unmounts on completion or Stop to restore poster */}
+      {showInPlaceVideo && activeVideoUrl && videoCover && (
         <video
+          key={`${videoCover.id}-${videoAttemptIdx}`}
           ref={videoRef}
-          src={directVideoUrl}
+          src={activeVideoUrl}
           poster={src || undefined}
           autoPlay
           playsInline
@@ -122,81 +167,49 @@ export function CoverMediaBackdrop({
           preload="auto"
           controlsList="nodownload"
           aria-label={videoCover.altText || `${title} preview video`}
-          onTimeUpdate={(e) => {
-            if (e.currentTarget.currentTime >= COVER_VIDEO_PREVIEW_MAX_SECONDS) {
-              e.currentTarget.pause();
-              onVideoPlayingChange?.(false);
-            }
-          }}
           onEnded={() => {
             onVideoPlayingChange?.(false);
           }}
           onError={() => {
-            onVideoStreamError?.();
+            if (videoAttemptIdx + 1 < videoUrls.length) {
+              setVideoAttemptIdx((i) => i + 1);
+            } else {
+              onVideoPlayingChange?.(false);
+              onProtectionNotice(
+                'Video stream unavailable — ensure the Google Drive poster video is shared as "Anyone with the link".'
+              );
+            }
           }}
           className="absolute inset-0 w-full h-full object-cover"
         />
       )}
 
-      {/* Resilient Google Drive iframe fallback if user plays after a native stream error; Stop restores poster */}
-      {videoCover && videoStreamFailed && isActive && isVideoPlaying && videoEmbedUrl && (
-        <div
-          className="absolute inset-0 z-10 flex items-center justify-center px-4 sm:px-12 pt-16 pb-28"
-          style={{ backgroundColor: 'color-mix(in srgb, var(--stage-bg) 88%, transparent)' }}
-        >
-          <div
-            className="w-full max-w-5xl aspect-video max-h-[68dvh] overflow-hidden border shadow-2xl"
-            style={{
-              backgroundColor: 'var(--stage-bg)',
-              borderColor: 'var(--border-hairline)',
-              borderRadius: 'var(--radius-card)',
-            }}
-          >
-            <iframe
-              src={videoEmbedUrl}
-              title={videoCover.title || `${title} preview video`}
-              className="w-full h-full border-0"
-              allow="autoplay; fullscreen; picture-in-picture"
-              allowFullScreen
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Resilient Google Drive audio fallback player if direct HTML5 <audio> streaming is blocked */}
-      {audioCover && audioEmbedFallbackOpen && audioEmbedUrl && (
-        <div className="absolute inset-x-4 sm:inset-x-auto sm:right-8 bottom-28 sm:bottom-24 z-30 sm:w-[380px]">
-          <div
-            className="border shadow-2xl overflow-hidden backdrop-blur-xl"
-            style={{
-              backgroundColor: 'var(--detail-drawer-bg)',
-              borderColor: 'var(--border-hairline)',
-              borderRadius: 'var(--radius-card)',
-            }}
-          >
-            <div
-              className="px-3.5 py-2 border-b flex items-center justify-between gap-2"
-              style={{ borderColor: 'var(--border-hairline)' }}
-            >
-              <span className="clp-eyebrow truncate">{title} · Audio Stream</span>
-              <button
-                type="button"
-                onClick={onCloseAudioEmbedFallback}
-                aria-label="Stop and close audio stream"
-                className="min-w-[32px] min-h-[32px] flex items-center justify-center cursor-pointer"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <iframe
-              src={audioEmbedUrl}
-              title={audioCover.title || `${title} audio stream`}
-              className="w-full h-[84px] border-0"
-              allow="autoplay"
-            />
-          </div>
-        </div>
+      {/* In-place hidden HTML5 cover audio — zero modal/container; resets to Play on completion or Stop */}
+      {playInPlaceAudio && activeAudioUrl && audioCover && (
+        <audio
+          key={`${audioCover.id}-${audioAttemptIdx}`}
+          ref={audioRef}
+          src={activeAudioUrl}
+          autoPlay
+          muted={isAudioMuted}
+          preload="auto"
+          controlsList="nodownload"
+          aria-label={audioCover.altText || `${title} audio stream`}
+          onEnded={() => {
+            onAudioPlayingChange?.(false);
+          }}
+          onError={() => {
+            if (audioAttemptIdx + 1 < audioUrls.length) {
+              setAudioAttemptIdx((i) => i + 1);
+            } else {
+              onAudioPlayingChange?.(false);
+              onProtectionNotice(
+                'Audio stream unavailable — ensure the Google Drive poster audio is shared as "Anyone with the link".'
+              );
+            }
+          }}
+          className="hidden"
+        />
       )}
 
       {reducedMotion && <span className="sr-only">Reduced motion enabled</span>}

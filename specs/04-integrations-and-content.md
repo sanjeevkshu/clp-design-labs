@@ -65,11 +65,11 @@ clp-design-lab/
 - **Video Swimlane (`videos/poster.<ext>`):**
   - Pair a static frame (`poster.webp`) with an optional **8–12s (≤10s) web-optimized preview video** using the exact same `poster` base filename.
   - **Supported formats & priority:** `.webm` (VP9/AV1) > `.mp4` (H.264/AAC fast-start, recommended universal) > `.m4v` > `.mov` > `.ogv`. Keep file size ≤ 8 MB at 720p/1080p for instant playback.
-  - **Poster-First Priority & Play/Stop Toggle:** Renders `poster.webp` first by default; clicking the theme-adapted **Play / Stop** CTA inside the horizontal overlay bar streams the preview video (capped at 10s), and clicking **Stop** (or finishing/leaving the slide) immediately restores the static poster. Falls back seamlessly to Google Drive `/preview` embed if a browser blocks direct streaming.
+  - **Poster-First Priority & In-Place Play/Stop Toggle:** Renders `poster.webp` first by default; clicking the theme-adapted **Play / Stop** CTA inside the horizontal overlay bar streams the video **strictly in-place** over the exact backdrop canvas (zero modal, iframe box, or separate container) via the same-origin `/api/drive-media/:fileId` Range-streaming route, and automatically restores the static poster image upon video completion or Stop.
 - **Audio Swimlane (`audios/poster.<ext>`):**
   - Pair a visual backdrop (`poster.webp`) with an optional **10–30s web-optimized signature audio clip** using the exact same `poster` base filename.
   - **Supported formats & priority:** `.opus` > `.ogg` > `.m4a` / `.aac` (recommended universal) > `.mp3` > `.webm` > `.wav` / `.flac` (@ 128–192 kbps).
-  - Renders `poster.webp` first and surfaces a theme-adapted **Play / Stop + Mute** CTA inside the horizontal overlay bar (using the unified `AudioContext` with automatic Google Drive preview fallback).
+  - Renders `poster.webp` first and surfaces a theme-adapted **Play / Stop + Mute** CTA inside the horizontal overlay bar; audio streams **strictly in-place** via a hidden HTML5 `<audio>` element (zero modal, drawer, or floating mini-player container) and automatically resets to Play on completion or Stop.
 - **Strict Separation from Content Artefacts & `.md` Sidecars:** All image, video, and audio cover posters (`poster.*` / `hero-banner.*`) are tagged with `['cover-poster', 'cover-scope:<scope>', 'cover-priority:poster|hero-banner']`, skipped from `.md` sidecar lookup, and excluded from gallery item counts (`partitionCoverPosters`).
 - **Zero-Flicker Loading & Random Group Fallback:** Public cover poster URLs are cached locally for instant frame-0 paint on repeat visits, and initial cold loads wait for Firestore's first snapshot before falling back to a **per-session random visual item** from that target group (`resolveCoverImage`).
 
@@ -77,7 +77,7 @@ clp-design-lab/
 - Short-lived `thumbnailLink` URLs from Drive API expire and are **only** used for in-modal picker previews (`previewUrl`).
 - Persisted Firestore `mediaUrl` and `thumbnailUrl` use durable Drive endpoints with a deterministic `&v=<modifiedTimeEpoch>` query parameter whenever `modifiedTime` is present so replacing a `poster.webp` in place busts browser caches immediately:
   - Images: `https://drive.google.com/thumbnail?id=<FILE_ID>&sz=w1600&v=<EPOCH>`
-  - Video/Audio: `https://drive.google.com/file/d/<FILE_ID>/preview` (with direct HTML5 stream resolution via `https://drive.google.com/uc?export=download&id=<FILE_ID>` and automatic `/preview` fallback)
+  - Video/Audio: `https://drive.google.com/file/d/<FILE_ID>/preview` (resolved at playback time to the same-origin Range-streaming endpoint `/api/drive-media/<FILE_ID>` with direct `drive.usercontent.google.com` fallback for seamless in-place HTML5 `<video>` / `<audio>` playback)
 - Single Google Drive file links pasted into `UploadComposerModal.tsx` are normalized identically via `normalizeDriveMediaUrl()`.
 
 ### Dual-Mode Sync: Scheduled (GitHub Actions) + On-Demand (Collaborate Studio)

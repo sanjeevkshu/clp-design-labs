@@ -67,6 +67,10 @@ describe('Regression — CLP Design System & Architecture Invariants', () => {
       /--overlay-description-themed\s*:\s*[^;]*(--clp-text-accent|--accent)/
     );
     expect(cssContent).not.toMatch(/--overlay-text(?:-muted)?\s*:\s*[^;]*(--clp-text-accent|--accent)/);
+    expect(cssContent).toContain('.clp-overlay-eyebrow');
+    expect(cssContent).toContain('.clp-overlay-title-domain');
+    expect(cssContent).toContain('.clp-overlay-title-category');
+    expect(cssContent).toContain('.clp-overlay-desc');
     expect(cssContent).not.toMatch(/text-shadow\s*:/i);
 
     for (const file of sourceFiles) {

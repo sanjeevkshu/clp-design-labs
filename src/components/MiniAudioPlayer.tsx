@@ -1,6 +1,7 @@
 import React from 'react';
 import { Maximize2, Pause, Play, Volume2, VolumeX, X } from 'lucide-react';
 import { useAudioPlayer } from '../context/AudioContext';
+import { isCoverPosterItem } from '../lib/coverResolver';
 
 interface MiniAudioPlayerProps {
   onExpandTrack: (trackId: string) => void;
@@ -25,7 +26,7 @@ export function MiniAudioPlayer({ onExpandTrack }: MiniAudioPlayerProps) {
     closePlayer,
   } = useAudioPlayer();
 
-  if (!activeTrack) return null;
+  if (!activeTrack || isCoverPosterItem(activeTrack)) return null;
 
   const progress = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 

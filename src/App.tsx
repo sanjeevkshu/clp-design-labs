@@ -820,7 +820,7 @@ function AtelierShell() {
               </div>
 
               <div className="relative z-20 w-full theme-section-overlay">
-                <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-5 flex items-center justify-between gap-4">
+                <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-2.5 sm:py-3.5 flex items-center justify-between gap-3 sm:gap-4">
                   <button
                     type="button"
                     onClick={() =>
@@ -829,10 +829,10 @@ function AtelierShell() {
                         ?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' })
                     }
                     aria-label="Scroll to studio workspace"
-                    className="group text-left flex-1 min-w-0 flex items-center gap-4 cursor-pointer"
+                    className="group text-left flex-1 min-w-0 flex items-center gap-3 sm:gap-3.5 cursor-pointer"
                   >
                     <span
-                      className="w-11 h-11 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105"
+                      className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105"
                       style={{
                         backgroundColor: 'var(--overlay-icon-bg)',
                         color: 'var(--overlay-icon-color)',
@@ -841,29 +841,14 @@ function AtelierShell() {
                     >
                       <PenTool className="w-5 h-5" aria-hidden="true" />
                     </span>
-                    <span className="block flex-1 min-w-0 space-y-1">
-                      <span
-                        className="block clp-eyebrow truncate"
-                        style={{ color: 'var(--overlay-eyebrow)' }}
-                      >
+                    <span className="block flex-1 min-w-0 space-y-0.5">
+                      <span className="block clp-overlay-eyebrow truncate">
                         Studio Desk · Rights-Protected Contributions
                       </span>
-                      <h1
-                        id="studio-cover-title"
-                        className="clp-h2 truncate"
-                        style={{
-                          fontSize: 'clamp(1.75rem, 3vw, 2.5rem)',
-                          color: 'var(--overlay-text)',
-                        }}
-                      >
+                      <h1 id="studio-cover-title" className="clp-overlay-title-domain truncate">
                         Collaborate
                       </h1>
-                      <p
-                        className="clp-body line-clamp-2 sm:line-clamp-1"
-                        style={{
-                          color: 'var(--overlay-description-themed)',
-                        }}
-                      >
+                      <p className="clp-overlay-desc line-clamp-2 sm:line-clamp-1">
                         Contribute artwork, sync Google Drive albums, attach poetry, or review submissions.
                       </p>
                     </span>

@@ -129,20 +129,34 @@ export function normalizeDriveMediaUrl(url: string, mediaType: MediaType): strin
 }
 
 /**
- * Builds a direct Google Drive media stream URL (`uc?export=download&id=...`) suitable for
- * native HTML5 `<video>` and `<audio>` elements on publicly shared Drive files.
+ * Builds an ordered list of streamable URLs for a publicly shared Google Drive video/audio file:
+ * 1. Same-origin Range-streaming proxy (`/api/drive-media/<id>`) — eliminates cross-origin
+ *    Drive hotlinking/ORB blocks so `<video>` and `<audio>` play natively in-place.
+ * 2. Direct `drive.usercontent.google.com` download endpoint (fallback for static hosts).
+ * 3. Legacy `drive.google.com/uc?export=download` endpoint.
  */
-export function buildDriveDirectStreamUrl(fileIdOrUrl: string): string | null {
+export function buildDriveDirectStreamUrls(fileIdOrUrl: string, formatHint?: string): string[] {
   const trimmed = (fileIdOrUrl || '').trim();
-  if (!trimmed) return null;
-  if (/^[a-zA-Z0-9_-]{10,128}$/.test(trimmed)) {
-    return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(trimmed)}`;
-  }
-  const fileId = extractDriveFileId(trimmed);
-  if (fileId) {
-    return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`;
-  }
-  return null;
+  if (!trimmed) return [];
+  const fileId = /^[a-zA-Z0-9_-]{10,128}$/.test(trimmed) ? trimmed : extractDriveFileId(trimmed);
+  if (!fileId) return [];
+
+  const encodedId = encodeURIComponent(fileId);
+  const safeExt = (formatHint || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const extQuery = safeExt ? `?ext=${encodeURIComponent(safeExt)}` : '';
+
+  return [
+    `/api/drive-media/${encodedId}${extQuery}`,
+    `https://drive.usercontent.google.com/download?id=${encodedId}&export=download&confirm=t`,
+    `https://drive.google.com/uc?export=download&confirm=t&id=${encodedId}`,
+  ];
+}
+
+/**
+ * Primary direct stream URL suitable for native HTML5 `<video>` and `<audio>` elements.
+ */
+export function buildDriveDirectStreamUrl(fileIdOrUrl: string, formatHint?: string): string | null {
+  return buildDriveDirectStreamUrls(fileIdOrUrl, formatHint)[0] || null;
 }
 
 /**

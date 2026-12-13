@@ -95,11 +95,10 @@ export function HomePortalFlow({
   const [activeSlide, setActiveSlide] = useState(0);
   const [isFooterVisible, setIsFooterVisible] = useState(false);
 
-  // Swimlane Video & Audio Preview State (Poster renders first; explicit Play/Stop streams media)
+  // Swimlane Video & Audio Preview State (Poster renders first; strict in-place Play/Stop with zero modals)
   const [videoPlayingBySlide, setVideoPlayingBySlide] = useState<Record<string, boolean>>({});
-  const [videoMuted, setVideoMuted] = useState(false);
-  const [failedVideoStreams, setFailedVideoStreams] = useState<Record<string, boolean>>({});
-  const [audioEmbedSlideId, setAudioEmbedSlideId] = useState<string | null>(null);
+  const [audioPlayingBySlide, setAudioPlayingBySlide] = useState<Record<string, boolean>>({});
+  const [mediaMuted, setMediaMuted] = useState(false);
 
   const homeCover = resolveCoverImage({
     scope: 'home',
@@ -186,19 +185,11 @@ export function HomePortalFlow({
     },
   ];
 
-  // Stop any streaming cover video when navigating away to another slide so poster is restored
+  // Stop any streaming cover video or audio when navigating away to another slide so poster is restored
   useEffect(() => {
     setVideoPlayingBySlide({});
+    setAudioPlayingBySlide({});
   }, [activeSlide]);
-
-  // If native <audio> hits a Drive stream error on an active cover audio, open the Drive audio fallback player
-  useEffect(() => {
-    if (!audio.hasPlaybackError || !audio.activeTrack) return;
-    const matched = slides.find((s) => s.audioCover?.id === audio.activeTrack?.id);
-    if (matched) {
-      setAudioEmbedSlideId(matched.id);
-    }
-  }, [audio.activeTrack, audio.hasPlaybackError, slides]);
 
   const scrollToSlide = useCallback(
     (index: number) => {
@@ -283,28 +274,22 @@ export function HomePortalFlow({
   }, [activeSlide, footer, isFooterVisible, scrollToFooter, scrollToSlide, slides.length]);
 
   const handleToggleSlideVideo = (slideId: string) => {
+    setAudioPlayingBySlide({});
     setVideoPlayingBySlide((prev) => ({
-      ...prev,
       [slideId]: !prev[slideId],
     }));
   };
 
   const handleToggleSlideAudio = (slide: HomeSlide) => {
     if (!slide.audioCover) return;
-    if (audioEmbedSlideId === slide.id) {
-      setAudioEmbedSlideId(null);
-      audio.closePlayer();
-      return;
-    }
-    if (audio.activeTrack?.id === slide.audioCover.id && audio.isPlaying) {
-      audio.closePlayer();
-      return;
-    }
-    if (audio.activeTrack?.id === slide.audioCover.id && audio.hasPlaybackError) {
-      setAudioEmbedSlideId(slide.id);
-      return;
-    }
-    audio.playTrack(slide.audioCover);
+    setVideoPlayingBySlide({});
+    setAudioPlayingBySlide((prev) => {
+      const nextPlaying = !prev[slide.id];
+      if (nextPlaying && audio.activeTrack) {
+        audio.closePlayer();
+      }
+      return { [slide.id]: nextPlaying };
+    });
   };
 
   return (
@@ -362,11 +347,7 @@ export function HomePortalFlow({
         {slides.map((slide, idx) => {
           const isCurrent = idx === activeSlide;
           const isVideoPlaying = Boolean(videoPlayingBySlide[slide.id]) && isCurrent;
-          const isSlideAudioPlaying = Boolean(
-            slide.audioCover &&
-              ((audio.activeTrack?.id === slide.audioCover.id && audio.isPlaying) ||
-                audioEmbedSlideId === slide.id)
-          );
+          const isSlideAudioPlaying = Boolean(audioPlayingBySlide[slide.id]) && isCurrent;
 
           return (
             <section
@@ -378,7 +359,7 @@ export function HomePortalFlow({
               aria-labelledby={`${slide.id}-title`}
               className="relative w-full h-full snap-start snap-always flex flex-col justify-end overflow-hidden"
             >
-              {/* Full-Viewport Contextual Cover (Static Poster + Optional 10s Video / Audio Fallback) */}
+              {/* Full-Viewport Contextual Cover (Poster-First + In-Place Video / Audio) */}
               <CoverMediaBackdrop
                 src={slide.coverImage}
                 alt={slide.coverAlt}
@@ -390,17 +371,16 @@ export function HomePortalFlow({
                 reducedMotion={reducedMotion}
                 videoCover={slide.videoCover}
                 isVideoPlaying={isVideoPlaying}
-                isVideoMuted={videoMuted}
-                videoStreamFailed={Boolean(failedVideoStreams[slide.id])}
-                onVideoStreamError={() => {
-                  setFailedVideoStreams((prev) => ({ ...prev, [slide.id]: true }));
-                }}
+                isVideoMuted={mediaMuted}
                 onVideoPlayingChange={(playing) =>
                   setVideoPlayingBySlide((prev) => ({ ...prev, [slide.id]: playing }))
                 }
                 audioCover={slide.audioCover}
-                audioEmbedFallbackOpen={audioEmbedSlideId === slide.id}
-                onCloseAudioEmbedFallback={() => setAudioEmbedSlideId(null)}
+                isAudioPlaying={isSlideAudioPlaying}
+                isAudioMuted={mediaMuted}
+                onAudioPlayingChange={(playing) =>
+                  setAudioPlayingBySlide((prev) => ({ ...prev, [slide.id]: playing }))
+                }
                 onProtectionNotice={onProtectionNotice}
               />
 
@@ -415,15 +395,21 @@ export function HomePortalFlow({
                 transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
                 className="relative z-20 w-full theme-section-overlay"
               >
-                <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-5 flex items-center justify-between gap-3 sm:gap-4">
+                <div
+                  className={`max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 flex items-center justify-between gap-3 sm:gap-4 ${
+                    idx === 0 ? 'py-3 sm:py-4' : 'py-2.5 sm:py-3.5'
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={slide.onPrimaryAction}
                     aria-label={slide.actionLabel}
-                    className="group text-left flex-1 min-w-0 flex items-center gap-4 cursor-pointer"
+                    className="group text-left flex-1 min-w-0 flex items-center gap-3 sm:gap-3.5 cursor-pointer"
                   >
                     <span
-                      className="w-11 h-11 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105"
+                      className={`${
+                        idx === 0 ? 'w-10 h-10 sm:w-11 sm:h-11' : 'w-9 h-9 sm:w-10 sm:h-10'
+                      } flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105`}
                       style={{
                         backgroundColor: 'var(--overlay-icon-bg)',
                         color: 'var(--overlay-icon-color)',
@@ -433,7 +419,7 @@ export function HomePortalFlow({
                       {slide.icon}
                     </span>
 
-                    <span className="block flex-1 min-w-0 space-y-1">
+                    <span className={`block flex-1 min-w-0 ${idx === 0 ? 'space-y-1' : 'space-y-0.5'}`}>
                       {idx === 0 ? (
                         <>
                           <h1
@@ -446,7 +432,7 @@ export function HomePortalFlow({
                             {slide.title}
                           </h1>
                           <p
-                            className="clp-lead line-clamp-2 sm:line-clamp-1"
+                            className="clp-lead !text-[0.95rem] sm:!text-[1.0625rem] line-clamp-2 sm:line-clamp-1"
                             style={{
                               color: 'var(--overlay-text-muted)',
                             }}
@@ -458,15 +444,12 @@ export function HomePortalFlow({
                         <>
                           <h2
                             id={`${slide.id}-title`}
-                            className="clp-h2 truncate"
-                            style={{
-                              color: 'var(--overlay-text)',
-                            }}
+                            className="clp-overlay-title-domain truncate"
                           >
                             {slide.title}
                           </h2>
                           <p
-                            className="clp-body line-clamp-2 sm:line-clamp-1"
+                            className="clp-overlay-desc line-clamp-2 sm:line-clamp-1"
                             style={{
                               color: 'var(--overlay-text-muted)',
                             }}
@@ -484,10 +467,9 @@ export function HomePortalFlow({
                         kind="video"
                         label={slide.title}
                         isPlaying={isVideoPlaying}
-                        isMuted={videoMuted}
-                        showMuteToggle={!failedVideoStreams[slide.id]}
+                        isMuted={mediaMuted}
                         onTogglePlay={() => handleToggleSlideVideo(slide.id)}
-                        onToggleMute={() => setVideoMuted((m) => !m)}
+                        onToggleMute={() => setMediaMuted((m) => !m)}
                       />
                     )}
                     {!slide.videoCover && slide.audioCover && (
@@ -495,10 +477,9 @@ export function HomePortalFlow({
                         kind="audio"
                         label={slide.title}
                         isPlaying={isSlideAudioPlaying}
-                        isMuted={audio.isMuted}
-                        showMuteToggle={audioEmbedSlideId !== slide.id}
+                        isMuted={mediaMuted}
                         onTogglePlay={() => handleToggleSlideAudio(slide)}
-                        onToggleMute={audio.toggleMute}
+                        onToggleMute={() => setMediaMuted((m) => !m)}
                       />
                     )}
 

@@ -103,11 +103,10 @@ export function DomainAndCategoryView({
   const [activeSlide, setActiveSlide] = useState(0);
   const [isFooterVisible, setIsFooterVisible] = useState(false);
 
-  // Swimlane Video & Audio Preview State (Poster renders first; explicit Play/Stop streams media)
+  // Swimlane Video & Audio Preview State (Poster renders first; strict in-place Play/Stop with zero modals)
   const [videoPlayingByKey, setVideoPlayingByKey] = useState<Record<string, boolean>>({});
-  const [videoMuted, setVideoMuted] = useState(false);
-  const [failedVideoKeys, setFailedVideoKeys] = useState<Record<string, boolean>>({});
-  const [audioEmbedKey, setAudioEmbedKey] = useState<string | null>(null);
+  const [audioPlayingByKey, setAudioPlayingByKey] = useState<Record<string, boolean>>({});
+  const [mediaMuted, setMediaMuted] = useState(false);
 
   const domainCfg = getDomainConfig(domain);
   const domainItems = useMemo(() => getItemsForDomain(domain, allItems), [domain, allItems]);
@@ -175,57 +174,35 @@ export function DomainAndCategoryView({
     setIsFooterVisible(false);
     setSearchQuery('');
     setVideoPlayingByKey({});
-    setAudioEmbedKey(null);
+    setAudioPlayingByKey({});
     if (scrollerRef.current) {
       scrollerRef.current.scrollTo({ top: 0, behavior: 'auto' });
     }
   }, [domain, mode, categoryId]);
 
-  // Stop any streaming cover video when changing slides so the poster is restored
+  // Stop any streaming cover video or audio when changing slides so the poster is restored
   useEffect(() => {
     setVideoPlayingByKey({});
+    setAudioPlayingByKey({});
   }, [activeSlide]);
 
-  // If native <audio> triggers a Drive stream error, smoothly show the Drive audio preview fallback
-  useEffect(() => {
-    if (!audio.hasPlaybackError || !audio.activeTrack) return;
-    if (domainCover.audioCover?.id === audio.activeTrack.id) {
-      setAudioEmbedKey(`domain:${domain}`);
-      return;
-    }
-    const matchedCat = categories.find((c) => c.audioCover?.id === audio.activeTrack?.id);
-    if (matchedCat) {
-      setAudioEmbedKey(
-        mode === 'domain'
-          ? `cat:${domain}:${matchedCat.id}`
-          : `cat-gallery:${domain}:${matchedCat.id}`
-      );
-    }
-  }, [audio.activeTrack, audio.hasPlaybackError, categories, domain, domainCover.audioCover, mode]);
-
   const toggleCoverVideo = (key: string) => {
+    setAudioPlayingByKey({});
     setVideoPlayingByKey((prev) => ({
-      ...prev,
       [key]: !prev[key],
     }));
   };
 
   const toggleCoverAudio = (key: string, audioItem?: MediaItem) => {
     if (!audioItem) return;
-    if (audioEmbedKey === key) {
-      setAudioEmbedKey(null);
-      audio.closePlayer();
-      return;
-    }
-    if (audio.activeTrack?.id === audioItem.id && audio.isPlaying) {
-      audio.closePlayer();
-      return;
-    }
-    if (audio.activeTrack?.id === audioItem.id && audio.hasPlaybackError) {
-      setAudioEmbedKey(key);
-      return;
-    }
-    audio.playTrack(audioItem);
+    setVideoPlayingByKey({});
+    setAudioPlayingByKey((prev) => {
+      const nextPlaying = !prev[key];
+      if (nextPlaying && audio.activeTrack) {
+        audio.closePlayer();
+      }
+      return { [key]: nextPlaying };
+    });
   };
 
   const totalDomainSlides = 1 + categories.length;
@@ -314,11 +291,7 @@ export function DomainAndCategoryView({
   if (mode === 'domain') {
     const domainKey = `domain:${domain}`;
     const isDomainVideoPlaying = Boolean(videoPlayingByKey[domainKey]) && activeSlide === 0;
-    const isDomainAudioPlaying = Boolean(
-      domainCover.audioCover &&
-        ((audio.activeTrack?.id === domainCover.audioCover.id && audio.isPlaying) ||
-          audioEmbedKey === domainKey)
-    );
+    const isDomainAudioPlaying = Boolean(audioPlayingByKey[domainKey]) && activeSlide === 0;
 
     return (
       <div
@@ -412,17 +385,16 @@ export function DomainAndCategoryView({
               reducedMotion={reducedMotion}
               videoCover={domainCover.videoCover}
               isVideoPlaying={isDomainVideoPlaying}
-              isVideoMuted={videoMuted}
-              videoStreamFailed={Boolean(failedVideoKeys[domainKey])}
-              onVideoStreamError={() => {
-                setFailedVideoKeys((prev) => ({ ...prev, [domainKey]: true }));
-              }}
+              isVideoMuted={mediaMuted}
               onVideoPlayingChange={(playing) =>
                 setVideoPlayingByKey((prev) => ({ ...prev, [domainKey]: playing }))
               }
               audioCover={domainCover.audioCover}
-              audioEmbedFallbackOpen={audioEmbedKey === domainKey}
-              onCloseAudioEmbedFallback={() => setAudioEmbedKey(null)}
+              isAudioPlaying={isDomainAudioPlaying}
+              isAudioMuted={mediaMuted}
+              onAudioPlayingChange={(playing) =>
+                setAudioPlayingByKey((prev) => ({ ...prev, [domainKey]: playing }))
+              }
               onProtectionNotice={onProtectionNotice}
             />
 
@@ -437,15 +409,15 @@ export function DomainAndCategoryView({
               transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
               className="relative z-20 w-full theme-section-overlay"
             >
-              <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-5 flex items-center justify-between gap-3 sm:gap-4">
+              <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-2.5 sm:py-3.5 flex items-center justify-between gap-3 sm:gap-4">
                 <button
                   type="button"
                   onClick={() => scrollToSlide(1)}
                   aria-label={`Unfold ${domainCfg.label} categories`}
-                  className="group text-left flex-1 min-w-0 flex items-center gap-4 cursor-pointer"
+                  className="group text-left flex-1 min-w-0 flex items-center gap-3 sm:gap-3.5 cursor-pointer"
                 >
                   <span
-                    className="w-11 h-11 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105"
+                    className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105"
                     style={{
                       backgroundColor: 'var(--overlay-icon-bg)',
                       color: 'var(--overlay-icon-color)',
@@ -454,31 +426,16 @@ export function DomainAndCategoryView({
                   >
                     {getDomainIcon(domain)}
                   </span>
-                  <span className="block flex-1 min-w-0 space-y-1">
-                    <span
-                      className="block clp-eyebrow truncate"
-                      style={{ color: 'var(--overlay-eyebrow)' }}
-                    >
+                  <span className="block flex-1 min-w-0 space-y-0.5">
+                    <span className="block clp-overlay-eyebrow truncate">
                       {domainCfg.label} · {categories.length}{' '}
                       {categories.length === 1 ? 'Chapter' : 'Chapters'} · {domainItems.length}{' '}
                       {domainItems.length === 1 ? 'Work' : 'Works'}
                     </span>
-                    <h1
-                      id="domain-cover-title"
-                      className="clp-h2 truncate"
-                      style={{
-                        fontSize: 'clamp(1.75rem, 3vw, 2.5rem)',
-                        color: 'var(--overlay-text)',
-                      }}
-                    >
+                    <h1 id="domain-cover-title" className="clp-overlay-title-domain truncate">
                       {domainCfg.label}
                     </h1>
-                    <p
-                      className="clp-body line-clamp-2 sm:line-clamp-1"
-                      style={{
-                        color: 'var(--overlay-description-themed)',
-                      }}
-                    >
+                    <p className="clp-overlay-desc line-clamp-2 sm:line-clamp-1">
                       {domainCfg.headline}
                     </p>
                   </span>
@@ -490,10 +447,9 @@ export function DomainAndCategoryView({
                       kind="video"
                       label={domainCfg.label}
                       isPlaying={isDomainVideoPlaying}
-                      isMuted={videoMuted}
-                      showMuteToggle={!failedVideoKeys[domainKey]}
+                      isMuted={mediaMuted}
                       onTogglePlay={() => toggleCoverVideo(domainKey)}
-                      onToggleMute={() => setVideoMuted((m) => !m)}
+                      onToggleMute={() => setMediaMuted((m) => !m)}
                     />
                   )}
                   {!domainCover.videoCover && domainCover.audioCover && (
@@ -501,10 +457,9 @@ export function DomainAndCategoryView({
                       kind="audio"
                       label={domainCfg.label}
                       isPlaying={isDomainAudioPlaying}
-                      isMuted={audio.isMuted}
-                      showMuteToggle={audioEmbedKey !== domainKey}
+                      isMuted={mediaMuted}
                       onTogglePlay={() => toggleCoverAudio(domainKey, domainCover.audioCover)}
-                      onToggleMute={audio.toggleMute}
+                      onToggleMute={() => setMediaMuted((m) => !m)}
                     />
                   )}
 
@@ -533,11 +488,7 @@ export function DomainAndCategoryView({
             const nextCat = categories[idx + 1];
             const catKey = `cat:${domain}:${cat.id}`;
             const isCatVideoPlaying = Boolean(videoPlayingByKey[catKey]) && isCurrent;
-            const isCatAudioPlaying = Boolean(
-              cat.audioCover &&
-                ((audio.activeTrack?.id === cat.audioCover.id && audio.isPlaying) ||
-                  audioEmbedKey === catKey)
-            );
+            const isCatAudioPlaying = Boolean(audioPlayingByKey[catKey]) && isCurrent;
 
             return (
               <section
@@ -560,17 +511,16 @@ export function DomainAndCategoryView({
                   reducedMotion={reducedMotion}
                   videoCover={cat.videoCover}
                   isVideoPlaying={isCatVideoPlaying}
-                  isVideoMuted={videoMuted}
-                  videoStreamFailed={Boolean(failedVideoKeys[catKey])}
-                  onVideoStreamError={() => {
-                    setFailedVideoKeys((prev) => ({ ...prev, [catKey]: true }));
-                  }}
+                  isVideoMuted={mediaMuted}
                   onVideoPlayingChange={(playing) =>
                     setVideoPlayingByKey((prev) => ({ ...prev, [catKey]: playing }))
                   }
                   audioCover={cat.audioCover}
-                  audioEmbedFallbackOpen={audioEmbedKey === catKey}
-                  onCloseAudioEmbedFallback={() => setAudioEmbedKey(null)}
+                  isAudioPlaying={isCatAudioPlaying}
+                  isAudioMuted={mediaMuted}
+                  onAudioPlayingChange={(playing) =>
+                    setAudioPlayingByKey((prev) => ({ ...prev, [catKey]: playing }))
+                  }
                   onProtectionNotice={onProtectionNotice}
                 />
 
@@ -585,15 +535,15 @@ export function DomainAndCategoryView({
                   transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
                   className="relative z-20 w-full theme-section-overlay"
                 >
-                  <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-5 flex items-center justify-between gap-3 sm:gap-4">
+                  <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-2.5 sm:py-3.5 flex items-center justify-between gap-3 sm:gap-4">
                     <button
                       type="button"
                       onClick={() => onSelectCategory(domain, cat.id)}
                       aria-label={`Open ${cat.title} gallery`}
-                      className="group text-left flex-1 min-w-0 flex items-center gap-4 cursor-pointer"
+                      className="group text-left flex-1 min-w-0 flex items-center gap-3 sm:gap-3.5 cursor-pointer"
                     >
                       <span
-                        className="w-11 h-11 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105"
+                        className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105"
                         style={{
                           backgroundColor: 'var(--overlay-icon-bg)',
                           color: 'var(--overlay-icon-color)',
@@ -602,29 +552,15 @@ export function DomainAndCategoryView({
                       >
                         {getCategoryIcon(cat.id)}
                       </span>
-                      <span className="block flex-1 min-w-0 space-y-1">
-                        <span
-                          className="block clp-eyebrow truncate"
-                          style={{ color: 'var(--overlay-eyebrow)' }}
-                        >
+                      <span className="block flex-1 min-w-0 space-y-0.5">
+                        <span className="block clp-overlay-eyebrow truncate">
                           {domainCfg.label} · {cat.items.length}{' '}
                           {cat.items.length === 1 ? 'Work' : 'Works'}
                         </span>
-                        <h2
-                          id={`cat-slide-${cat.id}`}
-                          className="clp-h2 truncate"
-                          style={{
-                            color: 'var(--overlay-text)',
-                          }}
-                        >
+                        <h2 id={`cat-slide-${cat.id}`} className="clp-overlay-title-category truncate">
                           {cat.title}
                         </h2>
-                        <p
-                          className="clp-body line-clamp-2 sm:line-clamp-1"
-                          style={{
-                            color: 'var(--overlay-description-themed)',
-                          }}
-                        >
+                        <p className="clp-overlay-desc line-clamp-2 sm:line-clamp-1">
                           {cat.curatorialNote}
                         </p>
                       </span>
@@ -636,10 +572,9 @@ export function DomainAndCategoryView({
                           kind="video"
                           label={cat.title}
                           isPlaying={isCatVideoPlaying}
-                          isMuted={videoMuted}
-                          showMuteToggle={!failedVideoKeys[catKey]}
+                          isMuted={mediaMuted}
                           onTogglePlay={() => toggleCoverVideo(catKey)}
-                          onToggleMute={() => setVideoMuted((m) => !m)}
+                          onToggleMute={() => setMediaMuted((m) => !m)}
                         />
                       )}
                       {!cat.videoCover && cat.audioCover && (
@@ -647,10 +582,9 @@ export function DomainAndCategoryView({
                           kind="audio"
                           label={cat.title}
                           isPlaying={isCatAudioPlaying}
-                          isMuted={audio.isMuted}
-                          showMuteToggle={audioEmbedKey !== catKey}
+                          isMuted={mediaMuted}
                           onTogglePlay={() => toggleCoverAudio(catKey, cat.audioCover)}
-                          onToggleMute={audio.toggleMute}
+                          onToggleMute={() => setMediaMuted((m) => !m)}
                         />
                       )}
 
@@ -711,11 +645,7 @@ export function DomainAndCategoryView({
 
   const galleryCoverKey = `cat-gallery:${domain}:${activeCategory.id}`;
   const isGalleryVideoPlaying = Boolean(videoPlayingByKey[galleryCoverKey]);
-  const isGalleryAudioPlaying = Boolean(
-    activeCategory.audioCover &&
-      ((audio.activeTrack?.id === activeCategory.audioCover.id && audio.isPlaying) ||
-        audioEmbedKey === galleryCoverKey)
-  );
+  const isGalleryAudioPlaying = Boolean(audioPlayingByKey[galleryCoverKey]);
 
   return (
     <div className="w-full overflow-x-clip">
@@ -736,17 +666,16 @@ export function DomainAndCategoryView({
           reducedMotion={reducedMotion}
           videoCover={activeCategory.videoCover}
           isVideoPlaying={isGalleryVideoPlaying}
-          isVideoMuted={videoMuted}
-          videoStreamFailed={Boolean(failedVideoKeys[galleryCoverKey])}
-          onVideoStreamError={() => {
-            setFailedVideoKeys((prev) => ({ ...prev, [galleryCoverKey]: true }));
-          }}
+          isVideoMuted={mediaMuted}
           onVideoPlayingChange={(playing) =>
             setVideoPlayingByKey((prev) => ({ ...prev, [galleryCoverKey]: playing }))
           }
           audioCover={activeCategory.audioCover}
-          audioEmbedFallbackOpen={audioEmbedKey === galleryCoverKey}
-          onCloseAudioEmbedFallback={() => setAudioEmbedKey(null)}
+          isAudioPlaying={isGalleryAudioPlaying}
+          isAudioMuted={mediaMuted}
+          onAudioPlayingChange={(playing) =>
+            setAudioPlayingByKey((prev) => ({ ...prev, [galleryCoverKey]: playing }))
+          }
           onProtectionNotice={onProtectionNotice}
         />
 
@@ -767,15 +696,15 @@ export function DomainAndCategoryView({
 
         {/* Full-Width Flush-Bottom 90% Transparent Theme Overlay */}
         <div className="relative z-20 w-full theme-section-overlay">
-          <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-5 flex items-center justify-between gap-3 sm:gap-4">
+          <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-2.5 sm:py-3.5 flex items-center justify-between gap-3 sm:gap-4">
             <button
               type="button"
               onClick={scrollToGalleryCards}
               aria-label={`Scroll to ${activeCategory.title} gallery`}
-              className="group text-left flex-1 min-w-0 flex items-center gap-4 cursor-pointer"
+              className="group text-left flex-1 min-w-0 flex items-center gap-3 sm:gap-3.5 cursor-pointer"
             >
               <span
-                className="w-11 h-11 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105"
+                className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105"
                 style={{
                   backgroundColor: 'var(--overlay-icon-bg)',
                   color: 'var(--overlay-icon-color)',
@@ -784,30 +713,15 @@ export function DomainAndCategoryView({
               >
                 {getCategoryIcon(activeCategory.id)}
               </span>
-              <span className="block flex-1 min-w-0 space-y-1">
-                <span
-                  className="block clp-eyebrow truncate"
-                  style={{ color: 'var(--overlay-eyebrow)' }}
-                >
+              <span className="block flex-1 min-w-0 space-y-0.5">
+                <span className="block clp-overlay-eyebrow truncate">
                   {domainCfg.label} · {filteredCategoryItems.length}{' '}
                   {filteredCategoryItems.length === 1 ? 'Work' : 'Works'}
                 </span>
-                <h1
-                  id="category-cover-title"
-                  className="clp-h2 truncate"
-                  style={{
-                    fontSize: 'clamp(1.75rem, 3vw, 2.5rem)',
-                    color: 'var(--overlay-text)',
-                  }}
-                >
+                <h1 id="category-cover-title" className="clp-overlay-title-category truncate">
                   {activeCategory.title}
                 </h1>
-                <p
-                  className="clp-body line-clamp-2 sm:line-clamp-1"
-                  style={{
-                    color: 'var(--overlay-description-themed)',
-                  }}
-                >
+                <p className="clp-overlay-desc line-clamp-2 sm:line-clamp-1">
                   {activeCategory.curatorialNote}
                 </p>
               </span>
@@ -819,10 +733,9 @@ export function DomainAndCategoryView({
                   kind="video"
                   label={activeCategory.title}
                   isPlaying={isGalleryVideoPlaying}
-                  isMuted={videoMuted}
-                  showMuteToggle={!failedVideoKeys[galleryCoverKey]}
+                  isMuted={mediaMuted}
                   onTogglePlay={() => toggleCoverVideo(galleryCoverKey)}
-                  onToggleMute={() => setVideoMuted((m) => !m)}
+                  onToggleMute={() => setMediaMuted((m) => !m)}
                 />
               )}
               {!activeCategory.videoCover && activeCategory.audioCover && (
@@ -830,10 +743,9 @@ export function DomainAndCategoryView({
                   kind="audio"
                   label={activeCategory.title}
                   isPlaying={isGalleryAudioPlaying}
-                  isMuted={audio.isMuted}
-                  showMuteToggle={audioEmbedKey !== galleryCoverKey}
+                  isMuted={mediaMuted}
                   onTogglePlay={() => toggleCoverAudio(galleryCoverKey, activeCategory.audioCover)}
-                  onToggleMute={audio.toggleMute}
+                  onToggleMute={() => setMediaMuted((m) => !m)}
                 />
               )}
 
