@@ -57,11 +57,16 @@ describe('Regression — CLP Design System & Architecture Invariants', () => {
     expect(cssContent).toContain('.reduced-motion .clp-img-ambient');
   });
 
-  it('keeps horizontal overlay bar detached from theme hue and removes title text-shadow', () => {
+  it('keeps horizontal overlay bar and its text detached from theme hue while keeping icons theme-synced and removing title text-shadow', () => {
     expect(cssContent).toContain('.theme-section-overlay');
     expect(cssContent).toContain('--overlay-bar-bg: rgba(252, 252, 254');
     expect(cssContent).toContain('--overlay-bar-bg: rgba(15, 17, 20');
     expect(cssContent).toContain('--overlay-icon-color: var(--clp-text-accent)');
+    expect(cssContent).not.toMatch(/--overlay-eyebrow\s*:\s*[^;]*(--clp-text-accent|--accent)/);
+    expect(cssContent).not.toMatch(
+      /--overlay-description-themed\s*:\s*[^;]*(--clp-text-accent|--accent)/
+    );
+    expect(cssContent).not.toMatch(/--overlay-text(?:-muted)?\s*:\s*[^;]*(--clp-text-accent|--accent)/);
     expect(cssContent).not.toMatch(/text-shadow\s*:/i);
 
     for (const file of sourceFiles) {

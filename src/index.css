@@ -70,15 +70,15 @@
   --radius-control: 0.625rem;
   --radius-icon: 9999px;
   --radius-sheet: 1.5rem;
-  /* Horizontal Bar Overlay — Neutral Light Frosted Glass, Theme Icons & Non-Home Bylines/Descriptions */
+  /* Horizontal Bar Overlay — Neutral Light Frosted Glass, Light/Dark Hooked Text, Theme Icons & CTAs */
   --overlay-bar-bg: rgba(252, 252, 254, 0.42);
   --overlay-bar-hover: rgba(252, 252, 254, 0.56);
   --overlay-icon-bg: color-mix(in srgb, var(--accent) 16%, transparent);
   --overlay-icon-color: var(--clp-text-accent);
   --overlay-text: #0f172a;
   --overlay-text-muted: #1e293b;
-  --overlay-eyebrow: var(--clp-text-accent);
-  --overlay-description-themed: color-mix(in srgb, var(--clp-text-accent) 85%, var(--overlay-text));
+  --overlay-eyebrow: #334155;
+  --overlay-description-themed: #1e293b;
   --detail-drawer-bg: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
 }
 
@@ -322,15 +322,15 @@
   --status-warning: #fbbf24;
   --status-danger: #f87171;
   --status-danger-contrast: #1a0707;
-  /* Horizontal Bar Overlay — Neutral Dark Grayscale Glass, Theme Icons & Non-Home Bylines/Descriptions */
+  /* Horizontal Bar Overlay — Neutral Dark Grayscale Glass, Light/Dark Hooked Text, Theme Icons & CTAs */
   --overlay-bar-bg: rgba(15, 17, 20, 0.36);
   --overlay-bar-hover: rgba(18, 20, 24, 0.5);
   --overlay-icon-bg: color-mix(in srgb, var(--accent) 22%, transparent);
   --overlay-icon-color: var(--clp-text-accent);
   --overlay-text: #f8fafc;
   --overlay-text-muted: rgba(241, 245, 249, 0.92);
-  --overlay-eyebrow: var(--clp-text-accent);
-  --overlay-description-themed: color-mix(in srgb, var(--clp-text-accent) 85%, var(--overlay-text));
+  --overlay-eyebrow: rgba(226, 232, 240, 0.88);
+  --overlay-description-themed: rgba(241, 245, 249, 0.92);
   --detail-drawer-bg: color-mix(in srgb, var(--bg-elevated) 86%, transparent);
 }
 

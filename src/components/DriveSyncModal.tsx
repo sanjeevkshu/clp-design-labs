@@ -783,7 +783,12 @@ export function DriveSyncModal({
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-medium truncate">{file.name}</div>
                           <div className="clp-mono !text-[11px] mt-0.5 truncate" style={{ color: 'var(--clp-muted)' }}>
-                            {[inferMediaTypeFromMime(file.mimeType), dimLabel].filter(Boolean).join(' · ')}
+                            {[
+                              inferMediaTypeFromMime(file.mimeType, file.name, file.folderPath),
+                              dimLabel,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
                           </div>
                           {file.folderPath && (
                             <div

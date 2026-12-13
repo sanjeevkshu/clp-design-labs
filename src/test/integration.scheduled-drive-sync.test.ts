@@ -143,6 +143,58 @@ describe('Integration — Scheduled Google Drive Sync & Idempotent Diff Engine',
     expect(coverPosters).toHaveLength(2);
   });
 
+  it('classifies video and audio cover posters accurately even when Google Drive reports application/octet-stream, video/mp4 (.m4a), or video/webm (audios/)', () => {
+    const opusAudio: DriveMediaFile = {
+      id: 'posterOpus01',
+      name: 'poster.opus',
+      mimeType: 'application/octet-stream',
+      folderPath: 'audios',
+    };
+    const m4aAudio: DriveMediaFile = {
+      id: 'posterM4a01',
+      name: 'poster.m4a',
+      mimeType: 'video/mp4',
+      folderPath: 'audios',
+    };
+    const webmAudio: DriveMediaFile = {
+      id: 'posterWebmAud01',
+      name: 'poster.webm',
+      mimeType: 'video/webm',
+      folderPath: 'audios',
+    };
+    const mp4Video: DriveMediaFile = {
+      id: 'posterMp4Vid01',
+      name: 'poster.mp4',
+      mimeType: 'application/octet-stream',
+      folderPath: 'videos',
+    };
+
+    const opusRec = buildDriveMediaRecord({ file: opusAudio, rootFolderName: 'clp-design-lab' });
+    const m4aRec = buildDriveMediaRecord({ file: m4aAudio, rootFolderName: 'clp-design-lab' });
+    const webmAudRec = buildDriveMediaRecord({ file: webmAudio, rootFolderName: 'clp-design-lab' });
+    const mp4VidRec = buildDriveMediaRecord({ file: mp4Video, rootFolderName: 'clp-design-lab' });
+
+    expect(opusRec.mediaType).toBe('audio');
+    expect(opusRec.isCoverPoster).toBe(true);
+    expect(opusRec.coverScope).toBe('domain:audios');
+    expect(opusRec.tags).toContain('cover-format:opus');
+    expect(opusRec.mediaUrl).toContain('/file/d/posterOpus01/preview');
+
+    expect(m4aRec.mediaType).toBe('audio');
+    expect(m4aRec.coverScope).toBe('domain:audios');
+    expect(m4aRec.tags).toContain('cover-format:m4a');
+
+    expect(webmAudRec.mediaType).toBe('audio');
+    expect(webmAudRec.coverScope).toBe('domain:audios');
+    expect(webmAudRec.tags).toContain('cover-format:webm');
+
+    expect(mp4VidRec.mediaType).toBe('video');
+    expect(mp4VidRec.isCoverPoster).toBe(true);
+    expect(mp4VidRec.coverScope).toBe('domain:videos');
+    expect(mp4VidRec.tags).toContain('cover-format:mp4');
+    expect(mp4VidRec.mediaUrl).toContain('/file/d/posterMp4Vid01/preview');
+  });
+
   it('infers rich exhibition metadata from filenames when .md sidecar is absent without inventing fake poetry or boilerplate notes', () => {
     const file: DriveMediaFile = {
       id: 'artFilenameOnly99',

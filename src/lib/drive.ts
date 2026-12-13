@@ -240,7 +240,7 @@ export async function listDriveMediaFiles(
   searchQuery?: string
 ): Promise<DriveMediaFile[]> {
   const filters: string[] = [
-    "(mimeType contains 'image/' or mimeType contains 'video/' or mimeType contains 'audio/' or mimeType = 'application/ogg')",
+    "(mimeType contains 'image/' or mimeType contains 'video/' or mimeType contains 'audio/' or mimeType = 'application/ogg' or mimeType = 'application/mp4' or name contains '.mp4' or name contains '.webm' or name contains '.m4v' or name contains '.mov' or name contains '.m4a' or name contains '.mp3' or name contains '.opus' or name contains '.ogg' or name contains '.aac' or name contains '.wav' or name contains '.flac')",
     'trashed = false',
   ];
   if (folderId) {
@@ -257,7 +257,7 @@ export async function listDriveMediaFiles(
     fields:
       'files(id,name,mimeType,description,thumbnailLink,webViewLink,createdTime,modifiedTime,size,imageMediaMetadata(width,height),videoMediaMetadata(width,height,durationMillis))',
     orderBy: 'modifiedTime desc',
-    pageSize: '40',
+    pageSize: '100',
     supportsAllDrives: 'true',
     includeItemsFromAllDrives: 'true',
   });
@@ -270,10 +270,16 @@ export async function listDriveMediaFiles(
     throw new Error(`Google Drive media request failed (${res.status}): ${errText}`);
   }
   const data = (await res.json()) as { files?: DriveMediaFile[] };
-  return (data.files ?? []).map((f) => ({
-    ...f,
-    folderId: folderId || undefined,
-  }));
+  return (data.files ?? [])
+    .filter(
+      (f) =>
+        f.mimeType !== 'application/vnd.google-apps.folder' &&
+        !/\.(md|markdown|txt|json)$/i.test(f.name || '')
+    )
+    .map((f) => ({
+      ...f,
+      folderId: folderId || undefined,
+    }));
 }
 
 export async function listDriveSidecarFiles(
@@ -567,9 +573,45 @@ export function parseClpMarkdownSidecar(rawMarkdown: string): ParsedSidecarMetad
   return result;
 }
 
-export function inferMediaTypeFromMime(mimeType: string): MediaType {
-  if (mimeType.startsWith('video/')) return 'video';
-  if (mimeType.startsWith('audio/') || mimeType === 'application/ogg') return 'audio';
+const AUDIO_FILE_EXTENSIONS = new Set([
+  'mp3',
+  'm4a',
+  'aac',
+  'opus',
+  'ogg',
+  'oga',
+  'wav',
+  'flac',
+]);
+
+const VIDEO_FILE_EXTENSIONS = new Set(['mp4', 'm4v', 'mov', 'ogv', 'mkv', 'avi']);
+
+const IMAGE_FILE_EXTENSIONS = new Set(['webp', 'jpg', 'jpeg', 'png', 'gif', 'avif', 'svg']);
+
+/**
+ * Infers canonical MediaType from Google Drive MIME type with extension & folder fallback so
+ * Drive MIME quirks (e.g. `application/octet-stream` on `.opus`/`.m4a`, `video/mp4` on `.m4a`,
+ * or `video/webm` for audio-only `.webm` inside `audios/`) are classified accurately.
+ */
+export function inferMediaTypeFromMime(
+  mimeType: string,
+  fileName?: string,
+  folderPath?: string
+): MediaType {
+  const mime = (mimeType || '').toLowerCase().trim();
+  const ext = fileName ? getFileExtension(fileName) : '';
+
+  if (ext && AUDIO_FILE_EXTENSIONS.has(ext)) return 'audio';
+  if (ext && VIDEO_FILE_EXTENSIONS.has(ext)) return 'video';
+  if (ext === 'webm') {
+    const inAudioFolder = /(^|[\s/\\_-])audios?($|[\s/\\_-])/i.test(folderPath || '');
+    if (mime.startsWith('audio/') || inAudioFolder) return 'audio';
+    return 'video';
+  }
+  if (ext && IMAGE_FILE_EXTENSIONS.has(ext)) return 'image';
+
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/') || mime === 'application/ogg') return 'audio';
   return 'image';
 }
 
@@ -611,7 +653,8 @@ export function buildDriveMediaUrls(file: DriveMediaFile): {
     ? file.thumbnailLink.replace(/=s\d+$/, '=s600')
     : durableImageUrl;
 
-  if (file.mimeType.startsWith('image/')) {
+  const mediaType = inferMediaTypeFromMime(file.mimeType, file.name, file.folderPath);
+  if (mediaType === 'image') {
     return {
       mediaUrl: durableImageUrl,
       thumbnailUrl: durableImageUrl,

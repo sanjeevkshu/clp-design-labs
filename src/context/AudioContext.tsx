@@ -173,17 +173,19 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
           item.embedProvider === 'google_drive'
             ? buildDriveDirectStreamUrl(item.externalId || item.mediaUrl) || item.mediaUrl
             : item.mediaUrl;
-        // HTML audio element updates in effect below
-        window.setTimeout(() => {
-          if (htmlAudioRef.current) {
-            htmlAudioRef.current.src = playableSrc;
-            htmlAudioRef.current.playbackRate = playbackRate;
-            htmlAudioRef.current.muted = isMuted;
-            void htmlAudioRef.current.play().catch(() => {
-              setIsPlaying(false);
-            });
-          }
-        }, 0);
+        const el = htmlAudioRef.current;
+        if (el) {
+          el.src = playableSrc;
+          el.playbackRate = playbackRate;
+          el.muted = isMuted;
+          el.load();
+          void el.play().catch((err) => {
+            setIsPlaying(false);
+            if (err && typeof err === 'object' && 'name' in err && err.name === 'NotSupportedError') {
+              setHasPlaybackError(true);
+            }
+          });
+        }
       }
     },
     [isMuted, playbackRate, startSynth, stopSynth]

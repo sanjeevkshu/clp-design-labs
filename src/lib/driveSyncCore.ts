@@ -313,7 +313,7 @@ export function isDriveCoverPosterFile(
   rootFolderName?: string,
   activeFolderName?: string
 ): CoverPosterMeta | null {
-  const mediaType = inferMediaTypeFromMime(file.mimeType);
+  const mediaType = inferMediaTypeFromMime(file.mimeType, file.name, file.folderPath);
   if (mediaType !== 'image' && mediaType !== 'video' && mediaType !== 'audio') {
     return null;
   }
@@ -358,7 +358,7 @@ export function inferMetadataFromDriveFilename(
   rootFolderName?: string,
   activeFolderName?: string
 ): InferredFilenameMetadata {
-  const mediaType = inferMediaTypeFromMime(file.mimeType);
+  const mediaType = inferMediaTypeFromMime(file.mimeType, file.name, file.folderPath);
   const extMatch = file.name.match(/\.([a-zA-Z0-9]+)$/);
   const extUpper = (extMatch?.[1] || file.mimeType.split('/')[1] || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
@@ -488,7 +488,7 @@ export function buildDriveMediaRecord(params: {
     status = 'approved',
   } = params;
 
-  const inferredMediaType = inferMediaTypeFromMime(file.mimeType);
+  const inferredMediaType = inferMediaTypeFromMime(file.mimeType, file.name, file.folderPath);
   const { mediaUrl, thumbnailUrl } = buildDriveMediaUrls(file);
 
   const pathContext = `${file.folderPath || ''} ${activeFolderName || ''}`;
