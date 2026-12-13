@@ -252,4 +252,119 @@ alt_text: Hand-inked twilight river lantern cover
     expect(parsed.coverScope).toBe('domain:storybooks');
     expect(parsed.altText).toBe('Hand-inked twilight river lantern cover');
   });
+
+  it('defers random/default fallback while Firestore is cold-loading to prevent home hero flicker, while painting cached posters immediately', () => {
+    const groupItems = [makeMediaItem({ id: 'g1', thumbnailUrl: 'https://cdn.example.com/g1.webp' })];
+    const cachedHomePoster = makeMediaItem({
+      id: 'cover-home',
+      thumbnailUrl: 'https://cdn.example.com/home-poster.webp',
+      tags: buildCoverPosterTags('home', 'poster'),
+    });
+
+    // Cold load with no cached poster yet → holds calm loading stage (no random fallback flash)
+    const coldLoading = resolveCoverImage({
+      scope: 'home',
+      coverPosters: [],
+      fallbackGroupItems: groupItems,
+      defaultSrc: '/default-home.webp',
+      defaultAlt: 'Default Home',
+      sessionSeed: 17,
+      deferFallback: true,
+    });
+    expect(coldLoading.source).toBe('loading');
+    expect(coldLoading.src).toBe('');
+
+    // Warm load with cached poster → paints exact poster on Frame 0 even while Firestore syncs
+    const warmLoading = resolveCoverImage({
+      scope: 'home',
+      coverPosters: [cachedHomePoster],
+      fallbackGroupItems: groupItems,
+      defaultSrc: '/default-home.webp',
+      defaultAlt: 'Default Home',
+      sessionSeed: 17,
+      deferFallback: true,
+    });
+    expect(warmLoading.source).toBe('poster');
+    expect(warmLoading.src).toBe('https://cdn.example.com/home-poster.webp');
+  });
+
+  it('coexists image poster with ranked video/audio covers without overriding visual backdrop with audio', () => {
+    const videoImagePoster = makeMediaItem({
+      id: 'vid-img',
+      mediaType: 'image',
+      thumbnailUrl: 'https://cdn.example.com/videos-poster.webp',
+      tags: [...buildCoverPosterTags('domain:videos', 'poster'), 'cover-format:webp'],
+    });
+    const videoMp4 = makeMediaItem({
+      id: 'vid-mp4',
+      mediaType: 'video',
+      mediaUrl: 'https://drive.google.com/file/d/mp4id/preview',
+      thumbnailUrl: 'https://drive.google.com/thumbnail?id=mp4id&sz=w1600',
+      tags: [...buildCoverPosterTags('domain:videos', 'poster'), 'cover-format:mp4'],
+    });
+    const videoWebm = makeMediaItem({
+      id: 'vid-webm',
+      mediaType: 'video',
+      mediaUrl: 'https://drive.google.com/file/d/webmid/preview',
+      thumbnailUrl: 'https://drive.google.com/thumbnail?id=webmid&sz=w1600',
+      tags: [...buildCoverPosterTags('domain:videos', 'poster'), 'cover-format:webm'],
+    });
+
+    const resolvedVideo = resolveCoverImage({
+      scope: 'domain:videos',
+      coverPosters: [videoMp4, videoWebm, videoImagePoster],
+      fallbackGroupItems: [],
+      defaultSrc: '/default-videos.webp',
+      defaultAlt: 'Default videos',
+      sessionSeed: 7,
+    });
+    expect(resolvedVideo.src).toBe('https://cdn.example.com/videos-poster.webp');
+    expect(resolvedVideo.videoCover?.id).toBe('vid-webm');
+    expect(resolvedVideo.audioCover).toBeUndefined();
+
+    const audioImagePoster = makeMediaItem({
+      id: 'aud-img',
+      mediaType: 'image',
+      thumbnailUrl: 'https://cdn.example.com/audios-poster.webp',
+      tags: [...buildCoverPosterTags('domain:audios', 'poster'), 'cover-format:webp'],
+    });
+    const audioMp3 = makeMediaItem({
+      id: 'aud-mp3',
+      mediaType: 'audio',
+      mediaUrl: 'https://drive.google.com/file/d/mp3id/preview',
+      thumbnailUrl: '',
+      tags: [...buildCoverPosterTags('domain:audios', 'poster'), 'cover-format:mp3'],
+    });
+    const audioOpus = makeMediaItem({
+      id: 'aud-opus',
+      mediaType: 'audio',
+      mediaUrl: 'https://drive.google.com/file/d/opusid/preview',
+      thumbnailUrl: '',
+      tags: [...buildCoverPosterTags('domain:audios', 'poster'), 'cover-format:opus'],
+    });
+
+    const resolvedAudio = resolveCoverImage({
+      scope: 'domain:audios',
+      coverPosters: [audioMp3, audioOpus, audioImagePoster],
+      fallbackGroupItems: [],
+      defaultSrc: '/default-audios.webp',
+      defaultAlt: 'Default audios',
+      sessionSeed: 7,
+    });
+    expect(resolvedAudio.src).toBe('https://cdn.example.com/audios-poster.webp');
+    expect(resolvedAudio.audioCover?.id).toBe('aud-opus');
+    expect(resolvedAudio.videoCover).toBeUndefined();
+
+    // Audio-only cover poster still preserves static visual backdrop fallback for `src`
+    const audioOnlyResolved = resolveCoverImage({
+      scope: 'domain:audios',
+      coverPosters: [audioOpus],
+      fallbackGroupItems: [],
+      defaultSrc: '/default-audios.webp',
+      defaultAlt: 'Default audios',
+      sessionSeed: 7,
+    });
+    expect(audioOnlyResolved.src).toBe('/default-audios.webp');
+    expect(audioOnlyResolved.audioCover?.id).toBe('aud-opus');
+  });
 });

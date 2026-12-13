@@ -41,8 +41,10 @@ import {
 } from './data/journeyCatalog';
 import {
   createCoverSessionSeed,
+  loadCachedCoverPosters,
   partitionCoverPosters,
   resolveCoverImage,
+  saveCachedCoverPosters,
 } from './lib/coverResolver';
 import { deduplicateDriveMediaItems } from './lib/driveSyncCore';
 import { THEME_PACKS } from './data/themes';
@@ -89,8 +91,12 @@ function AtelierShell() {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
-  // Cloud Exhibition State
+  // Cloud Exhibition State (cloudCatalogReady prevents cold-load fallback flicker)
+  const [cloudCatalogReady, setCloudCatalogReady] = useState(false);
   const [cloudApprovedItems, setCloudApprovedItems] = useState<MediaItem[]>([]);
+  const [cachedCoverPosters, setCachedCoverPosters] = useState<MediaItem[]>(() =>
+    loadCachedCoverPosters()
+  );
   const [cloudCollections, setCloudCollections] = useState<MediaCollection[]>([]);
   const [mySubmissions, setMySubmissions] = useState<MediaItem[]>([]);
   const [moderationQueue, setModerationQueue] = useState<MediaItem[]>([]);
@@ -210,17 +216,28 @@ function AtelierShell() {
     void refreshPublicMeta();
   }, [refreshPublicMeta]);
 
-  // 3. Public Approved Exhibition Live Subscription
+  // 3. Public Approved Exhibition Live Subscription (with anti-flicker readiness gate)
   useEffect(() => {
+    const safetyTimer = window.setTimeout(() => {
+      setCloudCatalogReady(true);
+    }, 1800);
+
     const unsub = subscribeApprovedMedia(
       (items) => {
+        window.clearTimeout(safetyTimer);
         setCloudApprovedItems(items);
+        setCloudCatalogReady(true);
       },
       () => {
-        // Fallback to starter preview handled below
+        window.clearTimeout(safetyTimer);
+        setCloudCatalogReady(true);
       }
     );
-    return unsub;
+
+    return () => {
+      window.clearTimeout(safetyTimer);
+      unsub();
+    };
   }, []);
 
   // 4. Authenticated Contributor Submissions
@@ -239,17 +256,28 @@ function AtelierShell() {
   }, [authReady, uid, isCurator]);
 
   const hasLiveCloudItems = cloudApprovedItems.length > 0;
-  const rawPublicItems = useMemo(
-    () =>
-      hasLiveCloudItems
-        ? deduplicateDriveMediaItems(cloudApprovedItems)
-        : STARTER_MEDIA_ITEMS,
-    [cloudApprovedItems, hasLiveCloudItems]
-  );
-  const { contentItems: publicItems, coverPosters } = useMemo(
+  const rawPublicItems = useMemo(() => {
+    if (!cloudCatalogReady) return [];
+    return hasLiveCloudItems
+      ? deduplicateDriveMediaItems(cloudApprovedItems)
+      : STARTER_MEDIA_ITEMS;
+  }, [cloudApprovedItems, cloudCatalogReady, hasLiveCloudItems]);
+
+  const partitionedPublic = useMemo(
     () => partitionCoverPosters(rawPublicItems),
     [rawPublicItems]
   );
+
+  // Persist public cover posters so repeat visits paint exact Drive posters on Frame 0
+  useEffect(() => {
+    if (!cloudCatalogReady || !hasLiveCloudItems) return;
+    saveCachedCoverPosters(partitionedPublic.coverPosters);
+    setCachedCoverPosters(partitionedPublic.coverPosters);
+  }, [cloudCatalogReady, hasLiveCloudItems, partitionedPublic.coverPosters]);
+
+  const publicItems = partitionedPublic.contentItems;
+  const coverPosters = cloudCatalogReady ? partitionedPublic.coverPosters : cachedCoverPosters;
+  const isCatalogLoading = !cloudCatalogReady;
   const collections = cloudCollections.length > 0 ? cloudCollections : STARTER_COLLECTIONS;
 
   const studioCover = useMemo(
@@ -262,8 +290,9 @@ function AtelierShell() {
         defaultAlt:
           'Sunlit artist drafting desk with pigments, fountain pens, and open linen sketchbook',
         sessionSeed: coverSessionSeed,
+        deferFallback: isCatalogLoading,
       }),
-    [coverPosters, coverSessionSeed]
+    [coverPosters, coverSessionSeed, isCatalogLoading]
   );
 
   // Lookup across both public & studio items when inspecting a submission
@@ -420,7 +449,7 @@ function AtelierShell() {
           borderColor: 'var(--border-hairline)',
         }}
       >
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-[52px] sm:h-16 flex items-center justify-between gap-8">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-[52px] sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
           {/* Zone 1: Theme-Adaptive Standalone Icon Mark */}
           <button
             type="button"
@@ -432,7 +461,7 @@ function AtelierShell() {
             <BrandLogo variant="short" />
           </button>
 
-          {/* Zone 2: 5 Clean Single-Line Nav Links (Tablet & Desktop) */}
+          {/* Zone 2: 5 Clean Single-Line Nav Links (Tablet & Desktop — Theme-Synced Primary Color) */}
           <nav
             aria-label="Primary navigation"
             className="hidden sm:flex items-center gap-6 lg:gap-7 text-sm font-medium"
@@ -449,9 +478,9 @@ function AtelierShell() {
                       : navigate({ level: 'domain', domain: nav.id })
                   }
                   aria-current={active ? 'page' : undefined}
-                  className="clp-interactive-text py-1.5 whitespace-nowrap shrink-0 cursor-pointer border-b-2"
+                  className="clp-theme-nav-label py-1.5 whitespace-nowrap shrink-0 cursor-pointer border-b-2"
                   style={{
-                    borderColor: active ? 'var(--clp-text-accent)' : 'transparent',
+                    borderColor: active ? 'var(--accent)' : 'transparent',
                   }}
                 >
                   {nav.label}
@@ -665,6 +694,7 @@ function AtelierShell() {
             items={publicItems}
             coverPosters={coverPosters}
             coverSessionSeed={coverSessionSeed}
+            isCatalogLoading={isCatalogLoading}
             collections={collections}
             studioSettings={studioSettings}
             isSignedIn={Boolean(user)}
@@ -705,6 +735,7 @@ function AtelierShell() {
             allItems={publicItems}
             coverPosters={coverPosters}
             coverSessionSeed={coverSessionSeed}
+            isCatalogLoading={isCatalogLoading}
             collections={collections}
             studioSettings={studioSettings}
             footer={
@@ -934,7 +965,7 @@ function AtelierShell() {
                 type="button"
                 onClick={tab.onClick}
                 aria-current={active ? 'page' : undefined}
-                className="clp-interactive-text flex flex-col items-center justify-center gap-0.5 min-h-[48px] cursor-pointer relative"
+                className="clp-theme-nav-label flex flex-col items-center justify-center gap-0.5 min-h-[48px] cursor-pointer relative"
               >
                 {tab.icon}
                 <span className="text-[10px] font-medium leading-none">{tab.label}</span>

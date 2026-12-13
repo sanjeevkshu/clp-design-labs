@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { MediaItem } from '../types/media';
+import { buildDriveDirectStreamUrl } from '../lib/drive';
 
 interface AudioContextValue {
   activeTrack: MediaItem | null;
@@ -9,6 +10,7 @@ interface AudioContextValue {
   playbackRate: number;
   isMuted: boolean;
   isSynthesized: boolean;
+  hasPlaybackError: boolean;
   playTrack: (item: MediaItem) => void;
   togglePlay: () => void;
   seek: (seconds: number) => void;
@@ -28,6 +30,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   const [duration, setDuration] = useState(0);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
+  const [hasPlaybackError, setHasPlaybackError] = useState(false);
 
   const htmlAudioRef = useRef<HTMLAudioElement | null>(null);
   const synthCtxRef = useRef<AudioContext | null>(null);
@@ -157,6 +160,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       }
       setActiveTrack(item);
       setCurrentTime(0);
+      setHasPlaybackError(false);
 
       if (item.mediaUrl.startsWith('studio-soundscape://')) {
         setDuration(SYNTH_DURATION_SECONDS);
@@ -165,10 +169,14 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       } else {
         setDuration(0);
         setIsPlaying(true);
+        const playableSrc =
+          item.embedProvider === 'google_drive'
+            ? buildDriveDirectStreamUrl(item.externalId || item.mediaUrl) || item.mediaUrl
+            : item.mediaUrl;
         // HTML audio element updates in effect below
         window.setTimeout(() => {
           if (htmlAudioRef.current) {
-            htmlAudioRef.current.src = item.mediaUrl;
+            htmlAudioRef.current.src = playableSrc;
             htmlAudioRef.current.playbackRate = playbackRate;
             htmlAudioRef.current.muted = isMuted;
             void htmlAudioRef.current.play().catch(() => {
@@ -230,6 +238,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     }
     setActiveTrack(null);
     setIsPlaying(false);
+    setHasPlaybackError(false);
     setCurrentTime(0);
     setDuration(0);
   }, [stopSynth]);
@@ -244,6 +253,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         playbackRate,
         isMuted,
         isSynthesized,
+        hasPlaybackError,
         playTrack,
         togglePlay,
         seek,
@@ -260,6 +270,10 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
         onEnded={() => setIsPlaying(false)}
+        onError={() => {
+          setIsPlaying(false);
+          setHasPlaybackError(true);
+        }}
         className="hidden"
       />
     </AudioPlayerContext.Provider>

@@ -19,8 +19,10 @@ export interface CoverPosterMeta {
 export interface ResolvedCover {
   src: string;
   alt: string;
-  source: 'poster' | 'hero-banner' | 'random-group' | 'default';
+  source: 'poster' | 'hero-banner' | 'random-group' | 'default' | 'loading';
   item?: MediaItem;
+  videoCover?: MediaItem;
+  audioCover?: MediaItem;
 }
 
 export interface CoverScopeOption {
@@ -32,9 +34,33 @@ export interface CoverScopeOption {
 export const COVER_POSTER_TAG = 'cover-poster';
 export const COVER_SCOPE_TAG_PREFIX = 'cover-scope:';
 export const COVER_PRIORITY_TAG_PREFIX = 'cover-priority:';
+export const COVER_FORMAT_TAG_PREFIX = 'cover-format:';
 
 export const CANONICAL_COVER_NAME = 'poster';
 export const ALIAS_COVER_NAME = 'hero-banner';
+
+/** Preferred web-optimized video formats in priority order (highest score first). */
+export const VIDEO_COVER_FORMAT_PRIORITY: Record<string, number> = {
+  webm: 5,
+  mp4: 4,
+  m4v: 3,
+  mov: 2,
+  ogv: 1,
+};
+
+/** Preferred web-optimized audio formats in priority order (highest score first). */
+export const AUDIO_COVER_FORMAT_PRIORITY: Record<string, number> = {
+  opus: 6,
+  ogg: 5,
+  m4a: 4,
+  aac: 4,
+  mp3: 3,
+  webm: 2,
+  wav: 1,
+  flac: 1,
+};
+
+export const COVER_CACHE_STORAGE_KEY = 'clp_cached_cover_posters_v1';
 
 export const COVER_SCOPE_OPTIONS: CoverScopeOption[] = [
   {
@@ -449,10 +475,12 @@ export function isCoverPosterItem(item: MediaItem): boolean {
 export function getCoverPosterMeta(item: MediaItem): {
   scope: CoverScope | null;
   priority: CoverPriority;
+  format: string;
 } {
   const tags = (item.tags || []).map((t) => t.toLowerCase().trim());
   const scopeTag = tags.find((t) => t.startsWith(COVER_SCOPE_TAG_PREFIX));
   const priorityTag = tags.find((t) => t.startsWith(COVER_PRIORITY_TAG_PREFIX));
+  const formatTag = tags.find((t) => t.startsWith(COVER_FORMAT_TAG_PREFIX));
 
   const scope = scopeTag
     ? normalizeCoverScope(scopeTag.slice(COVER_SCOPE_TAG_PREFIX.length))
@@ -466,7 +494,62 @@ export function getCoverPosterMeta(item: MediaItem): {
     if (fromTitle.priority) priority = fromTitle.priority;
   }
 
-  return { scope, priority };
+  let format = formatTag ? formatTag.slice(COVER_FORMAT_TAG_PREFIX.length) : '';
+  if (!format && item.mediaUrl) {
+    const extMatch = item.mediaUrl.split(/[?#]/)[0].match(/\.([a-z0-9]{2,6})$/i);
+    if (extMatch?.[1]) format = extMatch[1].toLowerCase();
+  }
+
+  return { scope, priority, format };
+}
+
+/**
+ * Loads previously synced public cover poster metadata from localStorage so returning visitors
+ * paint the exact `poster.*` image on frame 0 without flashing a random fallback first.
+ * Stores strictly public cover URLs (never auth tokens or PII).
+ */
+export function loadCachedCoverPosters(): MediaItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(COVER_CACHE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is MediaItem =>
+        Boolean(item && typeof item.id === 'string' && typeof item.mediaUrl === 'string')
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveCachedCoverPosters(posters: MediaItem[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const slim = posters.slice(0, 40).map((p) => ({
+      id: p.id,
+      title: p.title,
+      mediaType: p.mediaType,
+      mediaUrl: p.mediaUrl,
+      thumbnailUrl: p.thumbnailUrl || '',
+      embedProvider: p.embedProvider,
+      externalId: p.externalId || '',
+      altText: p.altText,
+      mediumLabel: p.mediumLabel || '',
+      dimensionsOrDuration: p.dimensionsOrDuration || '',
+      tags: p.tags || [],
+      rightsNotice: p.rightsNotice,
+      watermarkEnabled: p.watermarkEnabled,
+      isLiveNow: false,
+      status: 'approved' as const,
+      authorId: p.authorId,
+      authorName: p.authorName,
+    }));
+    window.localStorage.setItem(COVER_CACHE_STORAGE_KEY, JSON.stringify(slim));
+  } catch {
+    // Ignore storage quota / private-browsing errors
+  }
 }
 
 /**
@@ -534,35 +617,103 @@ export function resolveCoverImage(options: {
   defaultSrc: string;
   defaultAlt: string;
   sessionSeed?: number;
+  /**
+   * When true (initial Firestore snapshot still connecting), returns an empty `loading` stage
+   * if no explicit/cached poster exists yet — preventing a random-image-to-poster flicker.
+   */
+  deferFallback?: boolean;
 }): ResolvedCover {
-  const { scope, coverPosters, fallbackGroupItems, defaultSrc, defaultAlt, sessionSeed = 1 } =
-    options;
+  const {
+    scope,
+    coverPosters,
+    fallbackGroupItems,
+    defaultSrc,
+    defaultAlt,
+    sessionSeed = 1,
+    deferFallback = false,
+  } = options;
 
-  // 1. Prioritize explicit cover poster for this exact IA scope (`poster` > `hero-banner`)
-  const matchingPosters: Array<{ item: MediaItem; src: string; priority: CoverPriority; rank: number }> =
+  // 1. Collect matching cover posters for this exact IA scope separated by media role:
+  //    image posters (visual frame), video posters (short swimlane preview), audio posters (sound preview).
+  const imagePosters: Array<{ item: MediaItem; src: string; priority: CoverPriority; rank: number }> =
     [];
+  const videoPosters: Array<{ item: MediaItem; src: string | null; priority: CoverPriority; rank: number }> =
+    [];
+  const audioPosters: Array<{ item: MediaItem; priority: CoverPriority; rank: number }> = [];
 
   for (const poster of coverPosters) {
     const meta = getCoverPosterMeta(poster);
     if (meta.scope !== scope) continue;
-    const src = getVisualCoverUrl(poster);
-    if (!src) continue;
-    matchingPosters.push({
-      item: poster,
-      src,
-      priority: meta.priority,
-      rank: meta.priority === 'poster' ? 2 : 1,
-    });
+    const priorityRank = meta.priority === 'poster' ? 20 : 10;
+
+    if (poster.mediaType === 'video') {
+      const fmtScore = VIDEO_COVER_FORMAT_PRIORITY[meta.format] ?? 0;
+      videoPosters.push({
+        item: poster,
+        src: getVisualCoverUrl(poster),
+        priority: meta.priority,
+        rank: priorityRank + fmtScore,
+      });
+    } else if (poster.mediaType === 'audio') {
+      const fmtScore = AUDIO_COVER_FORMAT_PRIORITY[meta.format] ?? 0;
+      audioPosters.push({
+        item: poster,
+        priority: meta.priority,
+        rank: priorityRank + fmtScore,
+      });
+    } else {
+      const src = getVisualCoverUrl(poster);
+      if (!src) continue;
+      imagePosters.push({
+        item: poster,
+        src,
+        priority: meta.priority,
+        rank: priorityRank,
+      });
+    }
   }
 
-  if (matchingPosters.length > 0) {
-    matchingPosters.sort((a, b) => b.rank - a.rank);
-    const chosen = matchingPosters[0];
+  videoPosters.sort((a, b) => b.rank - a.rank);
+  audioPosters.sort((a, b) => b.rank - a.rank);
+  imagePosters.sort((a, b) => b.rank - a.rank);
+
+  const videoCover = videoPosters[0]?.item;
+  const audioCover = audioPosters[0]?.item;
+
+  // Prefer crisp image poster for visual `src`, then video poster's thumbnail if no separate image poster exists
+  if (imagePosters.length > 0) {
+    const chosen = imagePosters[0];
     return {
       src: chosen.src,
       alt: chosen.item.altText || defaultAlt,
       source: chosen.priority,
       item: chosen.item,
+      videoCover,
+      audioCover,
+    };
+  }
+
+  const primaryVideoPoster = videoPosters[0];
+  if (primaryVideoPoster && primaryVideoPoster.src) {
+    return {
+      src: primaryVideoPoster.src,
+      alt: primaryVideoPoster.item.altText || defaultAlt,
+      source: primaryVideoPoster.priority,
+      item: primaryVideoPoster.item,
+      videoCover,
+      audioCover,
+    };
+  }
+
+  // While Firestore's initial snapshot is still in flight on a cold browser, hold a clean
+  // stage canvas rather than flashing a random fallback that will swap moments later.
+  if (deferFallback) {
+    return {
+      src: '',
+      alt: defaultAlt,
+      source: 'loading',
+      videoCover,
+      audioCover,
     };
   }
 
@@ -584,6 +735,8 @@ export function resolveCoverImage(options: {
       alt: picked.item.altText || defaultAlt,
       source: 'random-group',
       item: picked.item,
+      videoCover,
+      audioCover,
     };
   }
 
@@ -592,5 +745,7 @@ export function resolveCoverImage(options: {
     src: defaultSrc,
     alt: defaultAlt,
     source: 'default',
+    videoCover,
+    audioCover,
   };
 }

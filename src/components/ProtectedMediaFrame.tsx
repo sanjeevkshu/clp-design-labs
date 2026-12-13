@@ -55,7 +55,13 @@ export function ProtectedMediaFrame({
       onContextMenu={handleContextMenu}
       onDragStart={handleDragStart}
     >
-      {!hasError && src ? (
+      {!src ? (
+        <div
+          className="w-full h-full"
+          style={{ backgroundColor: 'var(--stage-bg)' }}
+          aria-hidden="true"
+        />
+      ) : !hasError ? (
         <ClpMotionImage
           src={src}
           alt={alt}

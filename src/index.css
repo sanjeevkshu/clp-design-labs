@@ -752,14 +752,30 @@
     color: var(--clp-text-accent);
   }
 
+  /* Theme-synced primary navigation labels & category filter controls */
+  .clp-theme-nav-label {
+    color: var(--clp-text-accent);
+    opacity: 0.88;
+    transition: color 150ms ease, opacity 150ms ease;
+  }
+
+  .clp-theme-nav-label:hover,
+  .clp-theme-nav-label:focus-visible,
+  .clp-theme-nav-label[aria-current="page"],
+  .clp-theme-nav-label[aria-selected="true"] {
+    color: var(--accent);
+    opacity: 1;
+  }
+
   .clp-interactive-heading {
-    color: var(--clp-ink);
-    transition: color 150ms ease;
+    color: var(--clp-text-accent);
+    transition: color 150ms ease, opacity 150ms ease;
   }
 
   .clp-interactive-heading:hover,
   .clp-interactive-heading:focus-visible {
-    color: var(--clp-text-accent);
+    color: var(--accent-hover);
+    opacity: 0.9;
   }
 
   /* 7. Labs Precision: Specs, Tokens, Badges & Code */

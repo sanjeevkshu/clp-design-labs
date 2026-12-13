@@ -24,9 +24,10 @@ import {
 } from '../data/journeyCatalog';
 import { resolveCoverImage } from '../lib/coverResolver';
 import type { MediaCollection, MediaItem, StudioSettings } from '../types/media';
-import { ProtectedMediaFrame } from './ProtectedMediaFrame';
+import { CoverMediaBackdrop, CoverPlaybackControls } from './CoverMediaStage';
 import { TransparentOverlayCard } from './TransparentOverlayCard';
 import { useTheme } from '../context/ThemeContext';
+import { useAudioPlayer } from '../context/AudioContext';
 
 interface DomainAndCategoryViewProps {
   mode: 'domain' | 'category';
@@ -35,6 +36,7 @@ interface DomainAndCategoryViewProps {
   allItems: MediaItem[];
   coverPosters?: MediaItem[];
   coverSessionSeed?: number;
+  isCatalogLoading?: boolean;
   collections: MediaCollection[];
   studioSettings: StudioSettings;
   footer?: React.ReactNode;
@@ -80,6 +82,7 @@ export function DomainAndCategoryView({
   allItems,
   coverPosters = [],
   coverSessionSeed = 1,
+  isCatalogLoading = false,
   collections,
   studioSettings,
   footer,
@@ -91,6 +94,7 @@ export function DomainAndCategoryView({
   onProtectionNotice,
 }: DomainAndCategoryViewProps) {
   const { reducedMotion } = useTheme();
+  const audio = useAudioPlayer();
   const [searchQuery, setSearchQuery] = useState('');
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -99,6 +103,12 @@ export function DomainAndCategoryView({
   const [activeSlide, setActiveSlide] = useState(0);
   const [isFooterVisible, setIsFooterVisible] = useState(false);
 
+  // Swimlane Video & Audio Preview State (Poster renders first; explicit Play/Stop streams media)
+  const [videoPlayingByKey, setVideoPlayingByKey] = useState<Record<string, boolean>>({});
+  const [videoMuted, setVideoMuted] = useState(false);
+  const [failedVideoKeys, setFailedVideoKeys] = useState<Record<string, boolean>>({});
+  const [audioEmbedKey, setAudioEmbedKey] = useState<string | null>(null);
+
   const domainCfg = getDomainConfig(domain);
   const domainItems = useMemo(() => getItemsForDomain(domain, allItems), [domain, allItems]);
   const categories = useMemo(
@@ -106,8 +116,31 @@ export function DomainAndCategoryView({
       getAdvisedCategories(domain, allItems, collections, {
         coverPosters,
         sessionSeed: coverSessionSeed,
+        deferFallback: isCatalogLoading,
       }),
-    [domain, allItems, collections, coverPosters, coverSessionSeed]
+    [domain, allItems, collections, coverPosters, coverSessionSeed, isCatalogLoading]
+  );
+
+  const domainCover = useMemo(
+    () =>
+      resolveCoverImage({
+        scope: `domain:${domain}`,
+        coverPosters,
+        fallbackGroupItems: domainItems,
+        defaultSrc: domainCfg.coverImage,
+        defaultAlt: domainCfg.coverAlt,
+        sessionSeed: coverSessionSeed,
+        deferFallback: isCatalogLoading,
+      }),
+    [
+      coverPosters,
+      coverSessionSeed,
+      domain,
+      domainCfg.coverAlt,
+      domainCfg.coverImage,
+      domainItems,
+      isCatalogLoading,
+    ]
   );
 
   const activeCategory: AdvisedCategory = useMemo(() => {
@@ -141,10 +174,59 @@ export function DomainAndCategoryView({
     setActiveSlide(0);
     setIsFooterVisible(false);
     setSearchQuery('');
+    setVideoPlayingByKey({});
+    setAudioEmbedKey(null);
     if (scrollerRef.current) {
       scrollerRef.current.scrollTo({ top: 0, behavior: 'auto' });
     }
   }, [domain, mode, categoryId]);
+
+  // Stop any streaming cover video when changing slides so the poster is restored
+  useEffect(() => {
+    setVideoPlayingByKey({});
+  }, [activeSlide]);
+
+  // If native <audio> triggers a Drive stream error, smoothly show the Drive audio preview fallback
+  useEffect(() => {
+    if (!audio.hasPlaybackError || !audio.activeTrack) return;
+    if (domainCover.audioCover?.id === audio.activeTrack.id) {
+      setAudioEmbedKey(`domain:${domain}`);
+      return;
+    }
+    const matchedCat = categories.find((c) => c.audioCover?.id === audio.activeTrack?.id);
+    if (matchedCat) {
+      setAudioEmbedKey(
+        mode === 'domain'
+          ? `cat:${domain}:${matchedCat.id}`
+          : `cat-gallery:${domain}:${matchedCat.id}`
+      );
+    }
+  }, [audio.activeTrack, audio.hasPlaybackError, categories, domain, domainCover.audioCover, mode]);
+
+  const toggleCoverVideo = (key: string) => {
+    setVideoPlayingByKey((prev) => ({
+      ...prev,
+      [key]: !prev[key],
+    }));
+  };
+
+  const toggleCoverAudio = (key: string, audioItem?: MediaItem) => {
+    if (!audioItem) return;
+    if (audioEmbedKey === key) {
+      setAudioEmbedKey(null);
+      audio.closePlayer();
+      return;
+    }
+    if (audio.activeTrack?.id === audioItem.id && audio.isPlaying) {
+      audio.closePlayer();
+      return;
+    }
+    if (audio.activeTrack?.id === audioItem.id && audio.hasPlaybackError) {
+      setAudioEmbedKey(key);
+      return;
+    }
+    audio.playTrack(audioItem);
+  };
 
   const totalDomainSlides = 1 + categories.length;
 
@@ -230,14 +312,13 @@ export function DomainAndCategoryView({
   // LEVEL 2A: DOMAIN LANDING — FULL-VIEWPORT SNAP-PAUSE CATEGORY UNFOLD
   // =========================================================================
   if (mode === 'domain') {
-    const domainCover = resolveCoverImage({
-      scope: `domain:${domain}`,
-      coverPosters,
-      fallbackGroupItems: domainItems,
-      defaultSrc: domainCfg.coverImage,
-      defaultAlt: domainCfg.coverAlt,
-      sessionSeed: coverSessionSeed,
-    });
+    const domainKey = `domain:${domain}`;
+    const isDomainVideoPlaying = Boolean(videoPlayingByKey[domainKey]) && activeSlide === 0;
+    const isDomainAudioPlaying = Boolean(
+      domainCover.audioCover &&
+        ((audio.activeTrack?.id === domainCover.audioCover.id && audio.isPlaying) ||
+          audioEmbedKey === domainKey)
+    );
 
     return (
       <div
@@ -320,20 +401,30 @@ export function DomainAndCategoryView({
             aria-labelledby="domain-cover-title"
             className="relative w-full h-full snap-start snap-always flex flex-col justify-end overflow-hidden"
           >
-            <div className="absolute inset-0 overflow-hidden">
-              <ProtectedMediaFrame
-                src={domainCover.src}
-                alt={domainCover.alt}
-                title={domainCfg.label}
-                watermarkLabel={studioSettings.watermarkLabel}
-                watermarkEnabled={true}
-                showCornerMark={false}
-                motion="ambient"
-                priority={true}
-                onProtectionNotice={onProtectionNotice}
-                className="w-full h-full"
-              />
-            </div>
+            <CoverMediaBackdrop
+              src={domainCover.src}
+              alt={domainCover.alt}
+              title={domainCfg.label}
+              watermarkLabel={studioSettings.watermarkLabel}
+              watermarkEnabled={true}
+              priority={true}
+              isActive={activeSlide === 0}
+              reducedMotion={reducedMotion}
+              videoCover={domainCover.videoCover}
+              isVideoPlaying={isDomainVideoPlaying}
+              isVideoMuted={videoMuted}
+              videoStreamFailed={Boolean(failedVideoKeys[domainKey])}
+              onVideoStreamError={() => {
+                setFailedVideoKeys((prev) => ({ ...prev, [domainKey]: true }));
+              }}
+              onVideoPlayingChange={(playing) =>
+                setVideoPlayingByKey((prev) => ({ ...prev, [domainKey]: playing }))
+              }
+              audioCover={domainCover.audioCover}
+              audioEmbedFallbackOpen={audioEmbedKey === domainKey}
+              onCloseAudioEmbedFallback={() => setAudioEmbedKey(null)}
+              onProtectionNotice={onProtectionNotice}
+            />
 
             {/* Full-Width Flush-Bottom 90% Transparent Theme Overlay */}
             <motion.div
@@ -346,7 +437,7 @@ export function DomainAndCategoryView({
               transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
               className="relative z-20 w-full theme-section-overlay"
             >
-              <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-5 flex items-center justify-between gap-4">
+              <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-5 flex items-center justify-between gap-3 sm:gap-4">
                 <button
                   type="button"
                   onClick={() => scrollToSlide(1)}
@@ -393,19 +484,44 @@ export function DomainAndCategoryView({
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => scrollToSlide(1)}
-                  aria-label="Scroll to first category"
-                  className="w-10 h-10 flex items-center justify-center cursor-pointer transition-transform hover:translate-y-0.5 shrink-0"
-                  style={{
-                    backgroundColor: 'var(--overlay-icon-bg)',
-                    color: 'var(--overlay-icon-color)',
-                    borderRadius: 'var(--radius-icon)',
-                  }}
-                >
-                  <ArrowDown className="w-4 h-4" aria-hidden="true" />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {domainCover.videoCover && (
+                    <CoverPlaybackControls
+                      kind="video"
+                      label={domainCfg.label}
+                      isPlaying={isDomainVideoPlaying}
+                      isMuted={videoMuted}
+                      showMuteToggle={!failedVideoKeys[domainKey]}
+                      onTogglePlay={() => toggleCoverVideo(domainKey)}
+                      onToggleMute={() => setVideoMuted((m) => !m)}
+                    />
+                  )}
+                  {!domainCover.videoCover && domainCover.audioCover && (
+                    <CoverPlaybackControls
+                      kind="audio"
+                      label={domainCfg.label}
+                      isPlaying={isDomainAudioPlaying}
+                      isMuted={audio.isMuted}
+                      showMuteToggle={audioEmbedKey !== domainKey}
+                      onTogglePlay={() => toggleCoverAudio(domainKey, domainCover.audioCover)}
+                      onToggleMute={audio.toggleMute}
+                    />
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => scrollToSlide(1)}
+                    aria-label="Scroll to first category"
+                    className="w-10 h-10 flex items-center justify-center cursor-pointer transition-transform hover:translate-y-0.5 shrink-0"
+                    style={{
+                      backgroundColor: 'var(--overlay-icon-bg)',
+                      color: 'var(--overlay-icon-color)',
+                      borderRadius: 'var(--radius-icon)',
+                    }}
+                  >
+                    <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             </motion.div>
           </section>
@@ -415,6 +531,13 @@ export function DomainAndCategoryView({
             const slideNum = idx + 1;
             const isCurrent = activeSlide === slideNum;
             const nextCat = categories[idx + 1];
+            const catKey = `cat:${domain}:${cat.id}`;
+            const isCatVideoPlaying = Boolean(videoPlayingByKey[catKey]) && isCurrent;
+            const isCatAudioPlaying = Boolean(
+              cat.audioCover &&
+                ((audio.activeTrack?.id === cat.audioCover.id && audio.isPlaying) ||
+                  audioEmbedKey === catKey)
+            );
 
             return (
               <section
@@ -426,20 +549,30 @@ export function DomainAndCategoryView({
                 aria-labelledby={`cat-slide-${cat.id}`}
                 className="relative w-full h-full snap-start snap-always flex flex-col justify-end overflow-hidden"
               >
-                <div className="absolute inset-0 overflow-hidden">
-                  <ProtectedMediaFrame
-                    src={cat.coverImage}
-                    alt={cat.coverAlt}
-                    title={cat.title}
-                    watermarkLabel={studioSettings.watermarkLabel}
-                    watermarkEnabled={true}
-                    showCornerMark={false}
-                    motion="ambient"
-                    priority={idx === 0}
-                    onProtectionNotice={onProtectionNotice}
-                    className="w-full h-full"
-                  />
-                </div>
+                <CoverMediaBackdrop
+                  src={cat.coverImage}
+                  alt={cat.coverAlt}
+                  title={cat.title}
+                  watermarkLabel={studioSettings.watermarkLabel}
+                  watermarkEnabled={true}
+                  priority={idx === 0}
+                  isActive={isCurrent}
+                  reducedMotion={reducedMotion}
+                  videoCover={cat.videoCover}
+                  isVideoPlaying={isCatVideoPlaying}
+                  isVideoMuted={videoMuted}
+                  videoStreamFailed={Boolean(failedVideoKeys[catKey])}
+                  onVideoStreamError={() => {
+                    setFailedVideoKeys((prev) => ({ ...prev, [catKey]: true }));
+                  }}
+                  onVideoPlayingChange={(playing) =>
+                    setVideoPlayingByKey((prev) => ({ ...prev, [catKey]: playing }))
+                  }
+                  audioCover={cat.audioCover}
+                  audioEmbedFallbackOpen={audioEmbedKey === catKey}
+                  onCloseAudioEmbedFallback={() => setAudioEmbedKey(null)}
+                  onProtectionNotice={onProtectionNotice}
+                />
 
                 {/* Full-Width Flush-Bottom 90% Transparent Theme Overlay */}
                 <motion.div
@@ -452,7 +585,7 @@ export function DomainAndCategoryView({
                   transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
                   className="relative z-20 w-full theme-section-overlay"
                 >
-                  <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-5 flex items-center justify-between gap-4">
+                  <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-5 flex items-center justify-between gap-3 sm:gap-4">
                     <button
                       type="button"
                       onClick={() => onSelectCategory(domain, cat.id)}
@@ -497,35 +630,60 @@ export function DomainAndCategoryView({
                       </span>
                     </button>
 
-                    {nextCat ? (
-                      <button
-                        type="button"
-                        onClick={() => scrollToSlide(slideNum + 1)}
-                        aria-label={`Next category: ${nextCat.title}`}
-                        className="w-10 h-10 flex items-center justify-center cursor-pointer transition-transform hover:translate-y-0.5 shrink-0"
-                        style={{
-                          backgroundColor: 'var(--overlay-icon-bg)',
-                          color: 'var(--overlay-icon-color)',
-                          borderRadius: 'var(--radius-icon)',
-                        }}
-                      >
-                        <ArrowDown className="w-4 h-4" aria-hidden="true" />
-                      </button>
-                    ) : footer ? (
-                      <button
-                        type="button"
-                        onClick={scrollToFooter}
-                        aria-label="Scroll to footer directory"
-                        className="w-10 h-10 flex items-center justify-center cursor-pointer transition-transform hover:translate-y-0.5 shrink-0"
-                        style={{
-                          backgroundColor: 'var(--overlay-icon-bg)',
-                          color: 'var(--overlay-icon-color)',
-                          borderRadius: 'var(--radius-icon)',
-                        }}
-                      >
-                        <ArrowDown className="w-4 h-4" aria-hidden="true" />
-                      </button>
-                    ) : null}
+                    <div className="flex items-center gap-2 shrink-0">
+                      {cat.videoCover && (
+                        <CoverPlaybackControls
+                          kind="video"
+                          label={cat.title}
+                          isPlaying={isCatVideoPlaying}
+                          isMuted={videoMuted}
+                          showMuteToggle={!failedVideoKeys[catKey]}
+                          onTogglePlay={() => toggleCoverVideo(catKey)}
+                          onToggleMute={() => setVideoMuted((m) => !m)}
+                        />
+                      )}
+                      {!cat.videoCover && cat.audioCover && (
+                        <CoverPlaybackControls
+                          kind="audio"
+                          label={cat.title}
+                          isPlaying={isCatAudioPlaying}
+                          isMuted={audio.isMuted}
+                          showMuteToggle={audioEmbedKey !== catKey}
+                          onTogglePlay={() => toggleCoverAudio(catKey, cat.audioCover)}
+                          onToggleMute={audio.toggleMute}
+                        />
+                      )}
+
+                      {nextCat ? (
+                        <button
+                          type="button"
+                          onClick={() => scrollToSlide(slideNum + 1)}
+                          aria-label={`Next category: ${nextCat.title}`}
+                          className="w-10 h-10 flex items-center justify-center cursor-pointer transition-transform hover:translate-y-0.5 shrink-0"
+                          style={{
+                            backgroundColor: 'var(--overlay-icon-bg)',
+                            color: 'var(--overlay-icon-color)',
+                            borderRadius: 'var(--radius-icon)',
+                          }}
+                        >
+                          <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      ) : footer ? (
+                        <button
+                          type="button"
+                          onClick={scrollToFooter}
+                          aria-label="Scroll to footer directory"
+                          className="w-10 h-10 flex items-center justify-center cursor-pointer transition-transform hover:translate-y-0.5 shrink-0"
+                          style={{
+                            backgroundColor: 'var(--overlay-icon-bg)',
+                            color: 'var(--overlay-icon-color)',
+                            borderRadius: 'var(--radius-icon)',
+                          }}
+                        >
+                          <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                 </motion.div>
               </section>
@@ -551,28 +709,46 @@ export function DomainAndCategoryView({
     });
   };
 
+  const galleryCoverKey = `cat-gallery:${domain}:${activeCategory.id}`;
+  const isGalleryVideoPlaying = Boolean(videoPlayingByKey[galleryCoverKey]);
+  const isGalleryAudioPlaying = Boolean(
+    activeCategory.audioCover &&
+      ((audio.activeTrack?.id === activeCategory.audioCover.id && audio.isPlaying) ||
+        audioEmbedKey === galleryCoverKey)
+  );
+
   return (
     <div className="w-full">
-      {/* Full-Viewport Category Cover Image */}
+      {/* Full-Viewport Category Cover Image / Optional Cover Video or Audio */}
       <section
         aria-labelledby="category-cover-title"
         className="relative w-full h-[calc(100dvh-110px)] sm:h-[calc(100dvh-64px)] flex flex-col justify-between overflow-hidden"
         style={{ backgroundColor: 'var(--stage-bg)' }}
       >
-        <div className="absolute inset-0 overflow-hidden">
-          <ProtectedMediaFrame
-            src={activeCategory.coverImage}
-            alt={activeCategory.coverAlt}
-            title={activeCategory.title}
-            watermarkLabel={studioSettings.watermarkLabel}
-            watermarkEnabled={true}
-            showCornerMark={false}
-            motion="ambient"
-            priority={true}
-            onProtectionNotice={onProtectionNotice}
-            className="w-full h-full"
-          />
-        </div>
+        <CoverMediaBackdrop
+          src={activeCategory.coverImage}
+          alt={activeCategory.coverAlt}
+          title={activeCategory.title}
+          watermarkLabel={studioSettings.watermarkLabel}
+          watermarkEnabled={true}
+          priority={true}
+          isActive={true}
+          reducedMotion={reducedMotion}
+          videoCover={activeCategory.videoCover}
+          isVideoPlaying={isGalleryVideoPlaying}
+          isVideoMuted={videoMuted}
+          videoStreamFailed={Boolean(failedVideoKeys[galleryCoverKey])}
+          onVideoStreamError={() => {
+            setFailedVideoKeys((prev) => ({ ...prev, [galleryCoverKey]: true }));
+          }}
+          onVideoPlayingChange={(playing) =>
+            setVideoPlayingByKey((prev) => ({ ...prev, [galleryCoverKey]: playing }))
+          }
+          audioCover={activeCategory.audioCover}
+          audioEmbedFallbackOpen={audioEmbedKey === galleryCoverKey}
+          onCloseAudioEmbedFallback={() => setAudioEmbedKey(null)}
+          onProtectionNotice={onProtectionNotice}
+        />
 
         {/* Minimal Top-Left Context Return */}
         <div className="relative z-10 max-w-[1360px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 flex items-center gap-2">
@@ -589,9 +765,9 @@ export function DomainAndCategoryView({
           </button>
         </div>
 
-        {/* Full-Width Flush-Bottom 90% Transparent Theme Overlay (Icon, Title, Description Only) */}
+        {/* Full-Width Flush-Bottom 90% Transparent Theme Overlay */}
         <div className="relative z-20 w-full theme-section-overlay">
-          <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-5 flex items-center justify-between gap-4">
+          <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-5 flex items-center justify-between gap-3 sm:gap-4">
             <button
               type="button"
               onClick={scrollToGalleryCards}
@@ -637,19 +813,44 @@ export function DomainAndCategoryView({
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={scrollToGalleryCards}
-              aria-label="Scroll to gallery cards"
-              className="w-10 h-10 flex items-center justify-center cursor-pointer transition-transform hover:translate-y-0.5 shrink-0"
-              style={{
-                backgroundColor: 'var(--overlay-icon-bg)',
-                color: 'var(--overlay-icon-color)',
-                borderRadius: 'var(--radius-icon)',
-              }}
-            >
-              <ArrowDown className="w-4 h-4" aria-hidden="true" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {activeCategory.videoCover && (
+                <CoverPlaybackControls
+                  kind="video"
+                  label={activeCategory.title}
+                  isPlaying={isGalleryVideoPlaying}
+                  isMuted={videoMuted}
+                  showMuteToggle={!failedVideoKeys[galleryCoverKey]}
+                  onTogglePlay={() => toggleCoverVideo(galleryCoverKey)}
+                  onToggleMute={() => setVideoMuted((m) => !m)}
+                />
+              )}
+              {!activeCategory.videoCover && activeCategory.audioCover && (
+                <CoverPlaybackControls
+                  kind="audio"
+                  label={activeCategory.title}
+                  isPlaying={isGalleryAudioPlaying}
+                  isMuted={audio.isMuted}
+                  showMuteToggle={audioEmbedKey !== galleryCoverKey}
+                  onTogglePlay={() => toggleCoverAudio(galleryCoverKey, activeCategory.audioCover)}
+                  onToggleMute={audio.toggleMute}
+                />
+              )}
+
+              <button
+                type="button"
+                onClick={scrollToGalleryCards}
+                aria-label="Scroll to gallery cards"
+                className="w-10 h-10 flex items-center justify-center cursor-pointer transition-transform hover:translate-y-0.5 shrink-0"
+                style={{
+                  backgroundColor: 'var(--overlay-icon-bg)',
+                  color: 'var(--overlay-icon-color)',
+                  borderRadius: 'var(--radius-icon)',
+                }}
+              >
+                <ArrowDown className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -660,7 +861,7 @@ export function DomainAndCategoryView({
         aria-label={`${activeCategory.title} gallery`}
         className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-8"
       >
-        {/* Editorial Category Header (CLP Typography Hierarchy) */}
+        {/* Editorial Category Header (Dark/Light Hooked Copy) */}
         <header className="space-y-2">
           <div className="clp-eyebrow">
             {domainCfg.label} · {filteredCategoryItems.length}{' '}
@@ -690,12 +891,10 @@ export function DomainAndCategoryView({
                   role="tab"
                   aria-selected={active}
                   onClick={() => onSelectCategory(domain, cat.id)}
-                  className={`snap-start min-h-[42px] px-3.5 text-xs sm:text-sm font-medium border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                    active ? '' : 'clp-interactive-text'
-                  }`}
+                  className="snap-start min-h-[42px] px-3.5 text-xs sm:text-sm font-medium border whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                   style={{
                     backgroundColor: active ? 'var(--accent)' : 'var(--bg-surface)',
-                    color: active ? 'var(--accent-contrast)' : undefined,
+                    color: active ? 'var(--accent-contrast)' : 'var(--text-secondary)',
                     borderColor: active ? 'var(--accent)' : 'var(--border-hairline)',
                     borderRadius: 'var(--radius-control)',
                   }}
@@ -709,7 +908,7 @@ export function DomainAndCategoryView({
           <div className="relative w-full lg:w-72 shrink-0">
             <Search
               className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2"
-              style={{ color: 'var(--text-muted)' }}
+              style={{ color: 'var(--clp-text-accent)' }}
               aria-hidden="true"
             />
             <input

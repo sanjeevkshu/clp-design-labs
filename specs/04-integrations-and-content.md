@@ -51,24 +51,33 @@ clp-design-lab/
 ├── storybooks/
 │   └── poster.webp                 # Story Books Domain cover
 ├── videos/
-│   ├── poster.webp                 # Videos & Live Domain cover
+│   ├── poster.webp                 # Videos & Live static poster frame (instant first paint)
+│   ├── poster.mp4                  # Optional 10s web-optimized preview video (.webm / .mp4)
 │   └── live-salons/
 │       └── poster.webp             # Live Salons Category cover
 └── audios/
-    └── poster.webp                 # Audio Domain cover
+    ├── poster.webp                 # Audio Domain visual backdrop
+    └── poster.m4a                  # Optional signature audio preview (.opus / .ogg / .m4a / .mp3)
 ```
 
-### Cover Image IA & Fallback Rules (`src/lib/coverResolver.ts`)
-- **Recommended Canonical Filename:** `poster.<ext>` (e.g. `poster.webp`, `poster.jpg`, `poster.png`, `poster.avif`).
-- **Supported Alias:** `hero-banner.<ext>` (or `hero_banner.<ext>`). When both exist in the same scope, **`poster` takes precedence over `hero-banner`**.
-- **Strict Separation from Content Artefacts:** Cover images are tagged with `['cover-poster', 'cover-scope:<scope>', 'cover-priority:poster|hero-banner']` and automatically partitioned out of public exhibition galleries, category item counts, search results, and detail leaf navigation (`partitionCoverPosters`).
-- **Random Group Fallback:** If a Home, Domain, or Category scope does not have an explicit `poster.*` or `hero-banner.*`, `resolveCoverImage()` picks a **per-session random visual item** from that exact target group (Home → all non-cover visual works; Domain → that domain's works; Category → that category's works), falling back to the built-in static cover only when the group is empty.
+### Cover Media IA (Image, Short Video & Audio Previews) & Fallback Rules (`src/lib/coverResolver.ts`)
+- **Recommended Canonical Filename:** `poster.<ext>` (alias: `hero-banner.<ext>`). When both exist in the same scope, **`poster` takes precedence over `hero-banner`**.
+- **Video Swimlane (`videos/poster.<ext>`):**
+  - Pair a static frame (`poster.webp`) with an optional **8–12s (≤10s) web-optimized preview video** using the exact same `poster` base filename.
+  - **Supported formats & priority:** `.webm` (VP9/AV1) > `.mp4` (H.264/AAC fast-start, recommended universal) > `.m4v` > `.mov` > `.ogv`. Keep file size ≤ 8 MB at 720p/1080p for instant playback.
+  - **Poster-First Priority & Play/Stop Toggle:** Renders `poster.webp` first by default; clicking the theme-adapted **Play / Stop** CTA inside the horizontal overlay bar streams the preview video (capped at 10s), and clicking **Stop** (or finishing/leaving the slide) immediately restores the static poster. Falls back seamlessly to Google Drive `/preview` embed if a browser blocks direct streaming.
+- **Audio Swimlane (`audios/poster.<ext>`):**
+  - Pair a visual backdrop (`poster.webp`) with an optional **10–30s web-optimized signature audio clip** using the exact same `poster` base filename.
+  - **Supported formats & priority:** `.opus` > `.ogg` > `.m4a` / `.aac` (recommended universal) > `.mp3` > `.webm` > `.wav` / `.flac` (@ 128–192 kbps).
+  - Renders `poster.webp` first and surfaces a theme-adapted **Play / Stop + Mute** CTA inside the horizontal overlay bar (using the unified `AudioContext` with automatic Google Drive preview fallback).
+- **Strict Separation from Content Artefacts & `.md` Sidecars:** All image, video, and audio cover posters (`poster.*` / `hero-banner.*`) are tagged with `['cover-poster', 'cover-scope:<scope>', 'cover-priority:poster|hero-banner']`, skipped from `.md` sidecar lookup, and excluded from gallery item counts (`partitionCoverPosters`).
+- **Zero-Flicker Loading & Random Group Fallback:** Public cover poster URLs are cached locally for instant frame-0 paint on repeat visits, and initial cold loads wait for Firestore's first snapshot before falling back to a **per-session random visual item** from that target group (`resolveCoverImage`).
 
 ### Durable Drive URL Strategy & Cache Busting
 - Short-lived `thumbnailLink` URLs from Drive API expire and are **only** used for in-modal picker previews (`previewUrl`).
 - Persisted Firestore `mediaUrl` and `thumbnailUrl` use durable Drive endpoints with a deterministic `&v=<modifiedTimeEpoch>` query parameter whenever `modifiedTime` is present so replacing a `poster.webp` in place busts browser caches immediately:
   - Images: `https://drive.google.com/thumbnail?id=<FILE_ID>&sz=w1600&v=<EPOCH>`
-  - Video/Audio: `https://drive.google.com/file/d/<FILE_ID>/preview`
+  - Video/Audio: `https://drive.google.com/file/d/<FILE_ID>/preview` (with direct HTML5 stream resolution via `https://drive.google.com/uc?export=download&id=<FILE_ID>` and automatic `/preview` fallback)
 - Single Google Drive file links pasted into `UploadComposerModal.tsx` are normalized identically via `normalizeDriveMediaUrl()`.
 
 ### Dual-Mode Sync: Scheduled (GitHub Actions) + On-Demand (Collaborate Studio)

@@ -128,6 +128,32 @@ export function normalizeDriveMediaUrl(url: string, mediaType: MediaType): strin
   return `https://drive.google.com/file/d/${fileId}/preview`;
 }
 
+/**
+ * Builds a direct Google Drive media stream URL (`uc?export=download&id=...`) suitable for
+ * native HTML5 `<video>` and `<audio>` elements on publicly shared Drive files.
+ */
+export function buildDriveDirectStreamUrl(fileIdOrUrl: string): string | null {
+  const trimmed = (fileIdOrUrl || '').trim();
+  if (!trimmed) return null;
+  if (/^[a-zA-Z0-9_-]{10,128}$/.test(trimmed)) {
+    return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(trimmed)}`;
+  }
+  const fileId = extractDriveFileId(trimmed);
+  if (fileId) {
+    return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`;
+  }
+  return null;
+}
+
+/**
+ * Extracts a lowercase file extension (without leading dot) from a filename or URL.
+ */
+export function getFileExtension(fileNameOrUrl: string): string {
+  const clean = (fileNameOrUrl || '').split(/[?#]/)[0];
+  const match = clean.match(/\.([a-zA-Z0-9]{2,6})$/);
+  return match ? match[1].toLowerCase() : '';
+}
+
 export async function getDriveFolderMetadata(
   accessToken: string,
   folderId: string
@@ -214,7 +240,7 @@ export async function listDriveMediaFiles(
   searchQuery?: string
 ): Promise<DriveMediaFile[]> {
   const filters: string[] = [
-    "(mimeType contains 'image/' or mimeType contains 'video/' or mimeType contains 'audio/')",
+    "(mimeType contains 'image/' or mimeType contains 'video/' or mimeType contains 'audio/' or mimeType = 'application/ogg')",
     'trashed = false',
   ];
   if (folderId) {
@@ -543,7 +569,7 @@ export function parseClpMarkdownSidecar(rawMarkdown: string): ParsedSidecarMetad
 
 export function inferMediaTypeFromMime(mimeType: string): MediaType {
   if (mimeType.startsWith('video/')) return 'video';
-  if (mimeType.startsWith('audio/')) return 'audio';
+  if (mimeType.startsWith('audio/') || mimeType === 'application/ogg') return 'audio';
   return 'image';
 }
 

@@ -73,13 +73,30 @@ describe('Integration — Scheduled Google Drive Sync & Idempotent Diff Engine',
       mimeType: 'video/mp4',
       folderPath: 'videos',
     };
+    const audioPoster: DriveMediaFile = {
+      id: 'posterAud01',
+      name: 'poster.m4a',
+      mimeType: 'audio/mp4',
+      folderPath: 'audios',
+    };
 
     expect(isDriveCoverPosterFile(imagePoster, 'clp-design-lab')?.scope).toBe('domain:imagery');
     expect(isDriveCoverPosterFile(videoPoster, 'clp-design-lab')?.scope).toBe('domain:videos');
+    expect(isDriveCoverPosterFile(audioPoster, 'clp-design-lab')?.scope).toBe('domain:audios');
 
     // Even if a sidecar payload were passed accidentally, poster records strip poems & notes
     const videoPosterRecord = buildDriveMediaRecord({
       file: videoPoster,
+      parsedSidecar: {
+        title: 'Should Be Ignored',
+        poemTitle: 'Should Be Ignored',
+        poemBody: 'Should Be Ignored',
+        artistNotes: 'Should Be Ignored',
+      },
+      rootFolderName: 'clp-design-lab',
+    });
+    const audioPosterRecord = buildDriveMediaRecord({
+      file: audioPoster,
       parsedSidecar: {
         title: 'Should Be Ignored',
         poemTitle: 'Should Be Ignored',
@@ -97,17 +114,33 @@ describe('Integration — Scheduled Google Drive Sync & Idempotent Diff Engine',
     expect(videoPosterRecord.artistNotes).toBe('');
     expect(videoPosterRecord.tags).toContain('cover-poster');
     expect(videoPosterRecord.tags).toContain('cover-scope:domain:videos');
+    expect(videoPosterRecord.tags).toContain('cover-format:mp4');
+
+    expect(audioPosterRecord.isCoverPoster).toBe(true);
+    expect(audioPosterRecord.mediaType).toBe('audio');
+    expect(audioPosterRecord.coverScope).toBe('domain:audios');
+    expect(audioPosterRecord.poemTitle).toBe('');
+    expect(audioPosterRecord.artistNotes).toBe('');
+    expect(audioPosterRecord.tags).toContain('cover-poster');
+    expect(audioPosterRecord.tags).toContain('cover-scope:domain:audios');
+    expect(audioPosterRecord.tags).toContain('cover-format:m4a');
 
     const { contentItems, coverPosters } = partitionCoverPosters([
       {
         ...videoPosterRecord,
         id: videoPosterRecord.docId,
         authorId: 'clp_drive_sync_bot',
-        authorName: 'CLP Drive Sync',
+        authorName: 'Unknown',
+      } as MediaItem,
+      {
+        ...audioPosterRecord,
+        id: audioPosterRecord.docId,
+        authorId: 'clp_drive_sync_bot',
+        authorName: 'Unknown',
       } as MediaItem,
     ]);
     expect(contentItems).toHaveLength(0);
-    expect(coverPosters).toHaveLength(1);
+    expect(coverPosters).toHaveLength(2);
   });
 
   it('infers rich exhibition metadata from filenames when .md sidecar is absent without inventing fake poetry or boilerplate notes', () => {

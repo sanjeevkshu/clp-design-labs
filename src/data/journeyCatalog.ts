@@ -30,7 +30,9 @@ export interface AdvisedCategory {
   curatorialNote: string;
   coverImage: string;
   coverAlt: string;
-  coverSource?: 'poster' | 'hero-banner' | 'random-group' | 'default';
+  coverSource?: 'poster' | 'hero-banner' | 'random-group' | 'default' | 'loading';
+  videoCover?: MediaItem;
+  audioCover?: MediaItem;
   items: MediaItem[];
 }
 
@@ -132,6 +134,7 @@ export function getAdvisedCategories(
   options?: {
     coverPosters?: MediaItem[];
     sessionSeed?: number;
+    deferFallback?: boolean;
   }
 ): AdvisedCategory[] {
   const cfg = getDomainConfig(domain);
@@ -141,6 +144,7 @@ export function getAdvisedCategories(
       ? options.coverPosters
       : partitioned.coverPosters;
   const sessionSeed = options?.sessionSeed ?? 1;
+  const deferFallback = options?.deferFallback ?? false;
 
   const domainItems = getItemsForDomain(domain, partitioned.contentItems);
 
@@ -157,10 +161,17 @@ export function getAdvisedCategories(
       defaultSrc: explicitColCover || cfg.coverImage,
       defaultAlt: cfg.coverAlt,
       sessionSeed,
+      deferFallback,
     });
     // If no explicit poster exists and a collection specifies a dedicated coverUrl, honor it when group has no visual items
     if (resolved.source === 'default' && explicitColCover) {
-      return { src: explicitColCover, alt: cfg.coverAlt, source: resolved.source };
+      return {
+        src: explicitColCover,
+        alt: cfg.coverAlt,
+        source: resolved.source,
+        videoCover: resolved.videoCover,
+        audioCover: resolved.audioCover,
+      };
     }
     return resolved;
   };
@@ -178,6 +189,8 @@ export function getAdvisedCategories(
       coverImage: origCover.src,
       coverAlt: origCover.alt,
       coverSource: origCover.source,
+      videoCover: origCover.videoCover,
+      audioCover: origCover.audioCover,
       items: originals,
     },
     {
@@ -190,6 +203,8 @@ export function getAdvisedCategories(
       coverImage: extCover.src,
       coverAlt: extCover.alt,
       coverSource: extCover.source,
+      videoCover: extCover.videoCover,
+      audioCover: extCover.audioCover,
       items: externals,
     },
   ];
@@ -206,6 +221,8 @@ export function getAdvisedCategories(
       coverImage: liveCover.src,
       coverAlt: liveCover.alt,
       coverSource: liveCover.source,
+      videoCover: liveCover.videoCover,
+      audioCover: liveCover.audioCover,
       items: liveItems,
     });
   } else {
@@ -219,6 +236,8 @@ export function getAdvisedCategories(
       coverImage: poeticCover.src,
       coverAlt: poeticCover.alt,
       coverSource: poeticCover.source,
+      videoCover: poeticCover.videoCover,
+      audioCover: poeticCover.audioCover,
       items: poetic,
     });
   }
@@ -237,6 +256,8 @@ export function getAdvisedCategories(
         coverImage: colCover.src,
         coverAlt: colCover.alt,
         coverSource: colCover.source,
+        videoCover: colCover.videoCover,
+        audioCover: colCover.audioCover,
         items: colItems,
       });
     }
@@ -252,6 +273,8 @@ export function getAdvisedCategories(
     coverImage: allCover.src,
     coverAlt: allCover.alt,
     coverSource: allCover.source,
+    videoCover: allCover.videoCover,
+    audioCover: allCover.audioCover,
     items: domainItems,
   });
 

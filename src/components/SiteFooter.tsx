@@ -6,7 +6,7 @@ import {
   type MediaDomain,
 } from '../data/journeyCatalog';
 import type { MediaCollection, MediaItem, StudioSettings } from '../types/media';
-import { BRAND_NAME, BRAND_TAGLINE, BrandLogo } from './BrandLogo';
+import { BRAND_NAME, BrandLogo } from './BrandLogo';
 
 interface SiteFooterProps {
   items: MediaItem[];
@@ -180,10 +180,6 @@ export function SiteFooter({
         >
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>© {new Date().getFullYear()} {BRAND_NAME}</span>
-            <span aria-hidden="true">·</span>
-            <span className="clp-lead !text-xs" style={{ color: 'var(--clp-muted)' }}>
-              {BRAND_TAGLINE}
-            </span>
             <span aria-hidden="true">·</span>
             <span className="clp-mono !text-[11px]" style={{ color: 'var(--clp-muted)' }}>
               Rights Protected

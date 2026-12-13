@@ -1,5 +1,6 @@
 import {
   buildCoverPosterTags,
+  COVER_FORMAT_TAG_PREFIX,
   detectDriveCoverPoster,
   normalizeCoverScope,
   type CoverPosterMeta,
@@ -10,6 +11,7 @@ import {
   extractDriveFileId,
   formatDriveDimensions,
   getBaseFilename,
+  getFileExtension,
   inferMediaTypeFromMime,
   type DriveMediaFile,
   type DriveSidecarFile,
@@ -302,9 +304,9 @@ export function deduplicateDriveMediaItems<
 }
 
 /**
- * Detects whether a Google Drive file is a platform cover poster (image OR video).
- * Poster images and poster videos are excluded from `.md` sidecar lookup and kept separate
- * from content artefact galleries.
+ * Detects whether a Google Drive file is a platform cover poster (image, video, OR audio).
+ * Cover posters (`poster.*` / `hero-banner.*`) are excluded from `.md` sidecar lookup and kept
+ * separate from content artefact galleries.
  */
 export function isDriveCoverPosterFile(
   file: Pick<DriveMediaFile, 'name' | 'mimeType' | 'folderPath'>,
@@ -312,7 +314,7 @@ export function isDriveCoverPosterFile(
   activeFolderName?: string
 ): CoverPosterMeta | null {
   const mediaType = inferMediaTypeFromMime(file.mimeType);
-  if (mediaType !== 'image' && mediaType !== 'video') {
+  if (mediaType !== 'image' && mediaType !== 'video' && mediaType !== 'audio') {
     return null;
   }
   return detectDriveCoverPoster(file.name, file.folderPath, rootFolderName || activeFolderName);
@@ -497,7 +499,9 @@ export function buildDriveMediaRecord(params: {
   const sidecarScope = detectedCover ? null : normalizeCoverScope(effectiveSidecar.coverScope);
   const isCoverPoster =
     Boolean(detectedCover) ||
-    ((inferredMediaType === 'image' || inferredMediaType === 'video') &&
+    ((inferredMediaType === 'image' ||
+      inferredMediaType === 'video' ||
+      inferredMediaType === 'audio') &&
       (effectiveSidecar.role === 'cover-poster' || Boolean(sidecarScope)));
 
   const resolvedScope: CoverScope | null = isCoverPoster
@@ -525,9 +529,15 @@ export function buildDriveMediaRecord(params: {
     isCoverPoster ? DEFAULT_SYNC_AUTHOR_NAME : sidecarAuthor || studioDefaultAuthor
   );
 
+  const fileExt = getFileExtension(file.name);
+  const coverExtraTags = ['google-drive'];
+  if ((inferredMediaType === 'video' || inferredMediaType === 'audio') && fileExt) {
+    coverExtraTags.push(`${COVER_FORMAT_TAG_PREFIX}${fileExt}`);
+  }
+
   const rawTags =
     isCoverPoster && resolvedScope
-      ? buildCoverPosterTags(resolvedScope, resolvedPriority, ['google-drive'])
+      ? buildCoverPosterTags(resolvedScope, resolvedPriority, coverExtraTags)
       : Array.from(
           new Set([
             ...(effectiveSidecar.tags || []),
@@ -549,8 +559,14 @@ export function buildDriveMediaRecord(params: {
 
   const title = sanitizeString(rawTitle, FIELD_LIMITS.titleMax) || 'Untitled Work';
 
+  const coverKindLabel =
+    inferredMediaType === 'video'
+      ? 'video'
+      : inferredMediaType === 'audio'
+        ? 'audio'
+        : 'image';
   const rawAlt = isCoverPoster
-    ? `${detectedCover?.scopeLabel || resolvedScope || 'Home'} cover ${inferredMediaType === 'video' ? 'video' : 'image'}`
+    ? `${detectedCover?.scopeLabel || resolvedScope || 'Home'} cover ${coverKindLabel}`
     : effectiveSidecar.altText || file.description || inferred.altText;
 
   const altText =
@@ -567,8 +583,10 @@ export function buildDriveMediaRecord(params: {
 
   const resolvedMedium = isCoverPoster
     ? inferredMediaType === 'video'
-      ? 'Platform Cover Video'
-      : 'Platform Cover Poster'
+      ? `Platform Cover Video${fileExt ? ` · ${fileExt.toUpperCase()}` : ''}`
+      : inferredMediaType === 'audio'
+        ? `Platform Cover Audio${fileExt ? ` · ${fileExt.toUpperCase()}` : ''}`
+        : 'Platform Cover Poster'
     : sanitizeString(
         effectiveSidecar.mediumLabel || inferred.mediumLabel,
         FIELD_LIMITS.mediumLabelMax

@@ -18,14 +18,16 @@ import {
 import { GENERATED_ASSETS } from '../data/curatedShowcase';
 import { resolveCoverImage } from '../lib/coverResolver';
 import type { MediaCollection, MediaItem, StudioSettings } from '../types/media';
-import { ProtectedMediaFrame } from './ProtectedMediaFrame';
+import { CoverMediaBackdrop, CoverPlaybackControls } from './CoverMediaStage';
 import { useTheme } from '../context/ThemeContext';
+import { useAudioPlayer } from '../context/AudioContext';
 import { BRAND_NAME, BRAND_TAGLINE } from './BrandLogo';
 
 interface HomePortalFlowProps {
   items: MediaItem[];
   coverPosters?: MediaItem[];
   coverSessionSeed?: number;
+  isCatalogLoading?: boolean;
   collections: MediaCollection[];
   studioSettings: StudioSettings;
   isSignedIn: boolean;
@@ -44,6 +46,8 @@ interface HomeSlide {
   description: string;
   coverImage: string;
   coverAlt: string;
+  videoCover?: MediaItem;
+  audioCover?: MediaItem;
   icon: React.ReactNode;
   actionLabel: string;
   onPrimaryAction: () => void;
@@ -66,13 +70,15 @@ function getDomainIcon(domain: MediaDomain): React.ReactNode {
 /**
  * Level 1 — Full-Viewport Snap-Pause Home Journey:
  * Each section occupies the full viewport with an unobstructed background artwork.
- * Cover images prioritize dedicated IA cover posters (`poster` > `hero-banner`)
- * and fall back to a per-session random work from that respective group.
+ * Cover images prioritize dedicated IA cover posters (`poster` > `hero-banner`),
+ * support short-loop video & audio swimlane previews, and avoid initial-load flicker
+ * while Firestore connects.
  */
 export function HomePortalFlow({
   items,
   coverPosters = [],
   coverSessionSeed = 1,
+  isCatalogLoading = false,
   studioSettings,
   scrollToTopSignal = 0,
   footer,
@@ -82,11 +88,18 @@ export function HomePortalFlow({
   onProtectionNotice,
 }: HomePortalFlowProps) {
   const { reducedMotion } = useTheme();
+  const audio = useAudioPlayer();
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const slideRefs = useRef<(HTMLElement | null)[]>([]);
   const footerRef = useRef<HTMLDivElement | null>(null);
   const [activeSlide, setActiveSlide] = useState(0);
   const [isFooterVisible, setIsFooterVisible] = useState(false);
+
+  // Swimlane Video & Audio Preview State (Poster renders first; explicit Play/Stop streams media)
+  const [videoPlayingBySlide, setVideoPlayingBySlide] = useState<Record<string, boolean>>({});
+  const [videoMuted, setVideoMuted] = useState(false);
+  const [failedVideoStreams, setFailedVideoStreams] = useState<Record<string, boolean>>({});
+  const [audioEmbedSlideId, setAudioEmbedSlideId] = useState<string | null>(null);
 
   const homeCover = resolveCoverImage({
     scope: 'home',
@@ -95,6 +108,7 @@ export function HomePortalFlow({
     defaultSrc: GENERATED_ASSETS.heroMural,
     defaultAlt: 'CLP Design Labs featured archival illustration',
     sessionSeed: coverSessionSeed,
+    deferFallback: isCatalogLoading,
   });
 
   const homeLeadWork = homeCover.source === 'random-group' ? homeCover.item : undefined;
@@ -107,6 +121,7 @@ export function HomePortalFlow({
     defaultAlt:
       'Sunlit artist studio table with pigments, brass fountain pens, and open linen sketchbook',
     sessionSeed: coverSessionSeed,
+    deferFallback: isCatalogLoading,
   });
 
   const slides: HomeSlide[] = [
@@ -116,6 +131,8 @@ export function HomePortalFlow({
       description: `${BRAND_TAGLINE} Original illustrations, illustrated story books, studio films, and spoken verse.`,
       coverImage: homeCover.src,
       coverAlt: homeCover.alt,
+      videoCover: homeCover.videoCover,
+      audioCover: homeCover.audioCover,
       icon: <Compass className="w-5 h-5" aria-hidden="true" />,
       actionLabel: homeLeadWork ? `Inspect ${homeLeadWork.title}` : 'Open Imagery',
       onPrimaryAction: () =>
@@ -137,6 +154,7 @@ export function HomePortalFlow({
         defaultSrc: domain.coverImage,
         defaultAlt: domain.coverAlt,
         sessionSeed: coverSessionSeed,
+        deferFallback: isCatalogLoading,
       });
       const nextDomain = DOMAIN_CONFIGS[idx + 1];
 
@@ -146,6 +164,8 @@ export function HomePortalFlow({
         description: domain.headline,
         coverImage: domainCover.src,
         coverAlt: domainCover.alt,
+        videoCover: domainCover.videoCover,
+        audioCover: domainCover.audioCover,
         icon: getDomainIcon(domain.id),
         actionLabel: `Open ${domain.label}`,
         onPrimaryAction: () => onEnterDomain(domain.id),
@@ -158,11 +178,27 @@ export function HomePortalFlow({
       description: 'Contribute artwork, sync Google Drive albums, attach poetry, or review submissions.',
       coverImage: collaborateCover.src,
       coverAlt: collaborateCover.alt,
+      videoCover: collaborateCover.videoCover,
+      audioCover: collaborateCover.audioCover,
       icon: <PenTool className="w-5 h-5" aria-hidden="true" />,
       actionLabel: 'Open Collaborate Studio',
       onPrimaryAction: onEnterCollaborate,
     },
   ];
+
+  // Stop any streaming cover video when navigating away to another slide so poster is restored
+  useEffect(() => {
+    setVideoPlayingBySlide({});
+  }, [activeSlide]);
+
+  // If native <audio> hits a Drive stream error on an active cover audio, open the Drive audio fallback player
+  useEffect(() => {
+    if (!audio.hasPlaybackError || !audio.activeTrack) return;
+    const matched = slides.find((s) => s.audioCover?.id === audio.activeTrack?.id);
+    if (matched) {
+      setAudioEmbedSlideId(matched.id);
+    }
+  }, [audio.activeTrack, audio.hasPlaybackError, slides]);
 
   const scrollToSlide = useCallback(
     (index: number) => {
@@ -246,6 +282,31 @@ export function HomePortalFlow({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeSlide, footer, isFooterVisible, scrollToFooter, scrollToSlide, slides.length]);
 
+  const handleToggleSlideVideo = (slideId: string) => {
+    setVideoPlayingBySlide((prev) => ({
+      ...prev,
+      [slideId]: !prev[slideId],
+    }));
+  };
+
+  const handleToggleSlideAudio = (slide: HomeSlide) => {
+    if (!slide.audioCover) return;
+    if (audioEmbedSlideId === slide.id) {
+      setAudioEmbedSlideId(null);
+      audio.closePlayer();
+      return;
+    }
+    if (audio.activeTrack?.id === slide.audioCover.id && audio.isPlaying) {
+      audio.closePlayer();
+      return;
+    }
+    if (audio.activeTrack?.id === slide.audioCover.id && audio.hasPlaybackError) {
+      setAudioEmbedSlideId(slide.id);
+      return;
+    }
+    audio.playTrack(slide.audioCover);
+  };
+
   return (
     <div
       className="relative w-full h-[calc(100dvh-110px)] sm:h-[calc(100dvh-64px)] overflow-hidden"
@@ -300,6 +361,13 @@ export function HomePortalFlow({
       >
         {slides.map((slide, idx) => {
           const isCurrent = idx === activeSlide;
+          const isVideoPlaying = Boolean(videoPlayingBySlide[slide.id]) && isCurrent;
+          const isSlideAudioPlaying = Boolean(
+            slide.audioCover &&
+              ((audio.activeTrack?.id === slide.audioCover.id && audio.isPlaying) ||
+                audioEmbedSlideId === slide.id)
+          );
+
           return (
             <section
               key={slide.id}
@@ -310,23 +378,33 @@ export function HomePortalFlow({
               aria-labelledby={`${slide.id}-title`}
               className="relative w-full h-full snap-start snap-always flex flex-col justify-end overflow-hidden"
             >
-              {/* Full-Viewport Unobstructed Contextual Background Artwork (Ambient Living Drift) */}
-              <div className="absolute inset-0 overflow-hidden">
-                <ProtectedMediaFrame
-                  src={slide.coverImage}
-                  alt={slide.coverAlt}
-                  title={slide.title}
-                  watermarkLabel={studioSettings.watermarkLabel}
-                  watermarkEnabled={idx < slides.length - 1}
-                  showCornerMark={false}
-                  motion="ambient"
-                  priority={idx <= 1}
-                  onProtectionNotice={onProtectionNotice}
-                  className="w-full h-full"
-                />
-              </div>
+              {/* Full-Viewport Contextual Cover (Static Poster + Optional 10s Video / Audio Fallback) */}
+              <CoverMediaBackdrop
+                src={slide.coverImage}
+                alt={slide.coverAlt}
+                title={slide.title}
+                watermarkLabel={studioSettings.watermarkLabel}
+                watermarkEnabled={idx < slides.length - 1}
+                priority={idx <= 1}
+                isActive={isCurrent}
+                reducedMotion={reducedMotion}
+                videoCover={slide.videoCover}
+                isVideoPlaying={isVideoPlaying}
+                isVideoMuted={videoMuted}
+                videoStreamFailed={Boolean(failedVideoStreams[slide.id])}
+                onVideoStreamError={() => {
+                  setFailedVideoStreams((prev) => ({ ...prev, [slide.id]: true }));
+                }}
+                onVideoPlayingChange={(playing) =>
+                  setVideoPlayingBySlide((prev) => ({ ...prev, [slide.id]: playing }))
+                }
+                audioCover={slide.audioCover}
+                audioEmbedFallbackOpen={audioEmbedSlideId === slide.id}
+                onCloseAudioEmbedFallback={() => setAudioEmbedSlideId(null)}
+                onProtectionNotice={onProtectionNotice}
+              />
 
-              {/* Full-Width Flush-Bottom 90% Transparent Overlay (No Outline, Theme-Adaptive, Icon + Title + Description Only) */}
+              {/* Full-Width Flush-Bottom 90% Transparent Overlay (No Outline, Theme-Adaptive) */}
               <motion.div
                 initial={false}
                 animate={
@@ -337,7 +415,7 @@ export function HomePortalFlow({
                 transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
                 className="relative z-20 w-full theme-section-overlay"
               >
-                <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-5 flex items-center justify-between gap-4">
+                <div className="max-w-[1360px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-5 flex items-center justify-between gap-3 sm:gap-4">
                   <button
                     type="button"
                     onClick={slide.onPrimaryAction}
@@ -400,35 +478,60 @@ export function HomePortalFlow({
                     </span>
                   </button>
 
-                  {idx < slides.length - 1 ? (
-                    <button
-                      type="button"
-                      onClick={() => scrollToSlide(idx + 1)}
-                      aria-label={`Next section: ${slide.nextLabel}`}
-                      className="w-10 h-10 flex items-center justify-center cursor-pointer transition-transform hover:translate-y-0.5 shrink-0"
-                      style={{
-                        backgroundColor: 'var(--overlay-icon-bg)',
-                        color: 'var(--overlay-icon-color)',
-                        borderRadius: 'var(--radius-icon)',
-                      }}
-                    >
-                      <ArrowDown className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  ) : footer ? (
-                    <button
-                      type="button"
-                      onClick={scrollToFooter}
-                      aria-label="Scroll to footer directory"
-                      className="w-10 h-10 flex items-center justify-center cursor-pointer transition-transform hover:translate-y-0.5 shrink-0"
-                      style={{
-                        backgroundColor: 'var(--overlay-icon-bg)',
-                        color: 'var(--overlay-icon-color)',
-                        borderRadius: 'var(--radius-icon)',
-                      }}
-                    >
-                      <ArrowDown className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  ) : null}
+                  <div className="flex items-center gap-2 shrink-0">
+                    {slide.videoCover && (
+                      <CoverPlaybackControls
+                        kind="video"
+                        label={slide.title}
+                        isPlaying={isVideoPlaying}
+                        isMuted={videoMuted}
+                        showMuteToggle={!failedVideoStreams[slide.id]}
+                        onTogglePlay={() => handleToggleSlideVideo(slide.id)}
+                        onToggleMute={() => setVideoMuted((m) => !m)}
+                      />
+                    )}
+                    {!slide.videoCover && slide.audioCover && (
+                      <CoverPlaybackControls
+                        kind="audio"
+                        label={slide.title}
+                        isPlaying={isSlideAudioPlaying}
+                        isMuted={audio.isMuted}
+                        showMuteToggle={audioEmbedSlideId !== slide.id}
+                        onTogglePlay={() => handleToggleSlideAudio(slide)}
+                        onToggleMute={audio.toggleMute}
+                      />
+                    )}
+
+                    {idx < slides.length - 1 ? (
+                      <button
+                        type="button"
+                        onClick={() => scrollToSlide(idx + 1)}
+                        aria-label={`Next section: ${slide.nextLabel}`}
+                        className="w-10 h-10 flex items-center justify-center cursor-pointer transition-transform hover:translate-y-0.5 shrink-0"
+                        style={{
+                          backgroundColor: 'var(--overlay-icon-bg)',
+                          color: 'var(--overlay-icon-color)',
+                          borderRadius: 'var(--radius-icon)',
+                        }}
+                      >
+                        <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    ) : footer ? (
+                      <button
+                        type="button"
+                        onClick={scrollToFooter}
+                        aria-label="Scroll to footer directory"
+                        className="w-10 h-10 flex items-center justify-center cursor-pointer transition-transform hover:translate-y-0.5 shrink-0"
+                        style={{
+                          backgroundColor: 'var(--overlay-icon-bg)',
+                          color: 'var(--overlay-icon-color)',
+                          borderRadius: 'var(--radius-icon)',
+                        }}
+                      >
+                        <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               </motion.div>
             </section>
