@@ -301,11 +301,12 @@ export function StudioWorkspace({
           borderRadius: 'var(--radius-card)',
         }}
       >
-        <div className="space-y-1">
-          <div className="clp-eyebrow">
-            {isCurator ? 'Curator & Moderator Access' : 'Collaborator Access'} · {user.email}
+        <div className="space-y-1 min-w-0">
+          <div className="clp-eyebrow break-words">
+            {isCurator ? 'Curator & Moderator Access' : 'Collaborator Access'} ·{' '}
+            <span className="break-all">{user.email}</span>
           </div>
-          <h2 id="studio-heading" className="clp-h2">
+          <h2 id="studio-heading" className="clp-h2 break-words">
             Welcome, {profile?.displayName || user.displayName || 'Artist'}
           </h2>
           <p className="clp-body" style={{ color: 'var(--clp-muted)' }}>

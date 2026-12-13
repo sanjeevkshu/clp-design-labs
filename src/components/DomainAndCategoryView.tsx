@@ -390,7 +390,7 @@ export function DomainAndCategoryView({
         {/* Smooth Snap-Pause Vertical Container */}
         <div
           ref={scrollerRef}
-          className="w-full h-full overflow-y-auto snap-y snap-mandatory scroll-smooth no-scrollbar"
+          className="w-full h-full overflow-y-auto overflow-x-hidden snap-y snap-mandatory scroll-smooth no-scrollbar"
         >
           {/* SLIDE 0: DOMAIN OPENING COVER */}
           <section
@@ -691,7 +691,7 @@ export function DomainAndCategoryView({
           })}
 
           {footer && (
-            <div ref={footerRef} className="snap-end shrink-0">
+            <div ref={footerRef} className="w-full min-w-0 snap-end shrink-0">
               {footer}
             </div>
           )}
@@ -718,7 +718,7 @@ export function DomainAndCategoryView({
   );
 
   return (
-    <div className="w-full">
+    <div className="w-full overflow-x-clip">
       {/* Full-Viewport Category Cover Image / Optional Cover Video or Audio */}
       <section
         aria-labelledby="category-cover-title"
@@ -878,7 +878,7 @@ export function DomainAndCategoryView({
           style={{ borderColor: 'var(--border-hairline)' }}
         >
           <div
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar snap-x py-0.5"
+            className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar snap-x py-0.5"
             role="tablist"
             aria-label="Switch category"
           >

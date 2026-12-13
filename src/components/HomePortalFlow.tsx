@@ -357,7 +357,7 @@ export function HomePortalFlow({
       {/* Smooth Snap-Pause Vertical Viewport Scroller */}
       <div
         ref={scrollerRef}
-        className="w-full h-full overflow-y-auto snap-y snap-mandatory scroll-smooth no-scrollbar"
+        className="w-full h-full overflow-y-auto overflow-x-hidden snap-y snap-mandatory scroll-smooth no-scrollbar"
       >
         {slides.map((slide, idx) => {
           const isCurrent = idx === activeSlide;
@@ -540,7 +540,7 @@ export function HomePortalFlow({
 
         {/* Snap-Aligned Multi-Column Editorial Footer */}
         {footer && (
-          <div ref={footerRef} className="snap-end shrink-0">
+          <div ref={footerRef} className="w-full min-w-0 snap-end shrink-0">
             {footer}
           </div>
         )}

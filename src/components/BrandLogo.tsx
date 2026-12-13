@@ -58,11 +58,11 @@ export function BrandLogo({ variant = 'short', className = '' }: BrandLogoProps)
   }
 
   return (
-    <span className={`inline-flex flex-col items-start text-left select-none ${className}`}>
+    <span className={`inline-flex flex-col items-start text-left max-w-full select-none ${className}`}>
       {isLowerViewport ? (
-        <ClpLogo variant="icon" className="h-12 w-12 -ml-1" />
+        <ClpLogo variant="icon" className="h-12 w-12 max-w-full" />
       ) : (
-        <ClpLogo variant="lockup" className="h-12 sm:h-14 w-auto -ml-2" />
+        <ClpLogo variant="lockup" className="h-12 sm:h-14 w-auto max-w-full" />
       )}
       <span
         className="clp-lead !text-sm sm:!text-[15px] mt-1"

@@ -505,6 +505,8 @@
     color: var(--clp-ink);
     font-family: var(--clp-font-sans);
     scroll-behavior: smooth;
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   /* Base Document Reading Ergonomics */
@@ -516,10 +518,16 @@
     background-color: var(--clp-surface);
     margin: 0;
     min-height: 100dvh;
-    overflow-x: hidden;
+    max-width: 100%;
+    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+  }
+
+  #root {
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   /* 1. Brand Display & Hero Titles (Organic Craft) */

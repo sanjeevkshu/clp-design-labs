@@ -59,7 +59,7 @@ export function SiteFooter({
   return (
     <footer
       aria-label="Site directory"
-      className={`w-full border-t ${className}`}
+      className={`w-full max-w-full overflow-x-clip border-t ${className}`}
       style={{
         backgroundColor: 'var(--bg-surface)',
         borderColor: 'var(--border-hairline)',
@@ -69,11 +69,11 @@ export function SiteFooter({
       <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-24 sm:py-14">
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-10">
           {/* Brand Column: Artistic Emblem + SVG Wordmark + Human Craft Tagline */}
-          <div className="xl:col-span-4 space-y-3">
+          <div className="xl:col-span-4 min-w-0 space-y-3">
             <button
               type="button"
               onClick={onGoHome}
-              className="text-left cursor-pointer"
+              className="text-left max-w-full cursor-pointer"
               aria-label={`Return to ${BRAND_NAME} Home`}
             >
               <BrandLogo variant="full" />
@@ -89,25 +89,25 @@ export function SiteFooter({
           {/* 5 Synced Home Journey Columns */}
           <nav
             aria-label="Exhibition journeys"
-            className="xl:col-span-8 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-6 gap-y-8"
+            className="xl:col-span-8 min-w-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-4 sm:gap-x-6 gap-y-8"
           >
             {journeyColumns.map(({ domain, categories }) => (
-              <div key={domain.id} className="space-y-3">
+              <div key={domain.id} className="space-y-3 min-w-0">
                 <button
                   type="button"
                   onClick={() => onEnterDomain(domain.id)}
-                  className="clp-interactive-heading text-left text-sm font-semibold tracking-tight cursor-pointer hover:underline underline-offset-4 block whitespace-nowrap"
+                  className="clp-interactive-heading text-left text-sm font-semibold tracking-tight leading-snug cursor-pointer hover:underline underline-offset-4 block max-w-full break-words"
                 >
                   {domain.label}
                 </button>
 
                 <ul className="space-y-1.5">
                   {categories.map((cat) => (
-                    <li key={cat.id}>
+                    <li key={cat.id} className="min-w-0">
                       <button
                         type="button"
                         onClick={() => onEnterCategory(domain.id, cat.id)}
-                        className="clp-interactive-text text-left text-xs sm:text-[13px] font-normal py-0.5 cursor-pointer hover:underline underline-offset-4 block whitespace-nowrap"
+                        className="clp-interactive-text text-left text-xs sm:text-[13px] font-normal leading-snug py-0.5 cursor-pointer hover:underline underline-offset-4 block max-w-full break-words"
                       >
                         {cat.title}
                       </button>
@@ -118,49 +118,49 @@ export function SiteFooter({
             ))}
 
             {/* Collaborate Column */}
-            <div className="space-y-3">
+            <div className="space-y-3 min-w-0">
               <button
                 type="button"
                 onClick={onEnterCollaborate}
-                className="clp-interactive-heading text-left text-sm font-semibold tracking-tight cursor-pointer hover:underline underline-offset-4 block whitespace-nowrap"
+                className="clp-interactive-heading text-left text-sm font-semibold tracking-tight leading-snug cursor-pointer hover:underline underline-offset-4 block max-w-full break-words"
               >
                 Collaborate
               </button>
 
               <ul className="space-y-1.5">
-                <li>
+                <li className="min-w-0">
                   <button
                     type="button"
                     onClick={onEnterCollaborate}
-                    className="clp-interactive-text text-left text-xs sm:text-[13px] font-normal py-0.5 cursor-pointer hover:underline underline-offset-4 block whitespace-nowrap"
+                    className="clp-interactive-text text-left text-xs sm:text-[13px] font-normal leading-snug py-0.5 cursor-pointer hover:underline underline-offset-4 block max-w-full break-words"
                   >
                     Studio Desk
                   </button>
                 </li>
-                <li>
+                <li className="min-w-0">
                   <button
                     type="button"
                     onClick={onOpenContribute}
-                    className="clp-link !text-xs sm:!text-[13px] text-left py-0.5 cursor-pointer block whitespace-nowrap"
+                    className="clp-link !text-xs sm:!text-[13px] text-left leading-snug py-0.5 cursor-pointer block max-w-full break-words"
                     style={{ color: 'var(--clp-text-accent)' }}
                   >
                     {isSignedIn ? 'Upload Work' : 'Sign In'}
                   </button>
                 </li>
-                <li>
+                <li className="min-w-0">
                   <button
                     type="button"
                     onClick={onEnterCollaborate}
-                    className="clp-interactive-text text-left text-xs sm:text-[13px] font-normal py-0.5 cursor-pointer hover:underline underline-offset-4 block whitespace-nowrap"
+                    className="clp-interactive-text text-left text-xs sm:text-[13px] font-normal leading-snug py-0.5 cursor-pointer hover:underline underline-offset-4 block max-w-full break-words"
                   >
                     Drive Sync
                   </button>
                 </li>
-                <li>
+                <li className="min-w-0">
                   <button
                     type="button"
                     onClick={onGoHome}
-                    className="clp-interactive-text text-left text-xs sm:text-[13px] font-normal py-0.5 cursor-pointer hover:underline underline-offset-4 block whitespace-nowrap"
+                    className="clp-interactive-text text-left text-xs sm:text-[13px] font-normal leading-snug py-0.5 cursor-pointer hover:underline underline-offset-4 block max-w-full break-words"
                   >
                     Home
                   </button>

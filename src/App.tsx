@@ -423,7 +423,7 @@ function AtelierShell() {
 
   return (
     <div
-      className="min-h-dvh flex flex-col"
+      className="min-h-dvh w-full max-w-full overflow-x-clip flex flex-col"
       style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
     >
       {/* WCAG Skip Link */}
@@ -449,7 +449,7 @@ function AtelierShell() {
           borderColor: 'var(--border-hairline)',
         }}
       >
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-[52px] sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
+        <div className="max-w-[1360px] mx-auto px-3 sm:px-4 md:px-6 lg:px-8 h-[52px] sm:h-16 flex items-center justify-between gap-2 sm:gap-3 md:gap-5 lg:gap-8">
           {/* Zone 1: Theme-Adaptive Standalone Icon Mark */}
           <button
             type="button"
@@ -464,7 +464,7 @@ function AtelierShell() {
           {/* Zone 2: 5 Clean Single-Line Nav Links (Tablet & Desktop — Theme-Synced Primary Color) */}
           <nav
             aria-label="Primary navigation"
-            className="hidden sm:flex items-center gap-6 lg:gap-7 text-sm font-medium"
+            className="hidden sm:flex items-center gap-3 md:gap-5 lg:gap-7 text-xs md:text-sm font-medium min-w-0"
           >
             {desktopLinks.map((nav) => {
               const active = isNavActive(nav.id);
@@ -498,7 +498,7 @@ function AtelierShell() {
           </nav>
 
           {/* Zone 3: Theme Switcher (Light/Dark + Theme Packs) & Primary Action */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 md:gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleDark}
@@ -547,7 +547,7 @@ function AtelierShell() {
                 <div
                   role="menu"
                   aria-label="Select visual theme"
-                  className="absolute right-0 mt-2 w-64 border shadow-xl z-50 overflow-hidden"
+                  className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] border shadow-xl z-50 overflow-hidden"
                   style={{
                     backgroundColor: 'var(--bg-elevated)',
                     borderColor: 'var(--border-hairline)',
@@ -671,7 +671,7 @@ function AtelierShell() {
             <button
               type="button"
               onClick={() => void handlePrimaryAction()}
-              className="min-h-[40px] px-3.5 sm:px-4 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer transition-opacity hover:opacity-90"
+              className="min-h-[40px] px-2.5 sm:px-3 md:px-4 text-xs md:text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer transition-opacity hover:opacity-90"
               style={{
                 backgroundColor: 'var(--accent)',
                 color: 'var(--accent-contrast)',
@@ -687,7 +687,7 @@ function AtelierShell() {
       {/* ====================================================================
           MAIN FULL-BLEED ADAPTIVE STAGE (Each View Begins with Full-Viewport Cover)
           ==================================================================== */}
-      <main id="main-exhibition" className="flex-1 w-full">
+      <main id="main-exhibition" className="flex-1 w-full min-w-0 overflow-x-clip">
         {/* LEVEL 1: HOME CONTINUOUS PORTAL FLOW */}
         {route.level === 'home' && (
           <HomePortalFlow
