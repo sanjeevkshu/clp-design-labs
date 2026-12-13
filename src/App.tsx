@@ -524,7 +524,7 @@ function AtelierShell() {
                 aria-haspopup="menu"
                 aria-label={`Switch theme (current: ${activeThemePack.name})`}
                 title={`Theme: ${activeThemePack.name}`}
-                className="min-w-[40px] min-h-[40px] lg:px-3 flex items-center justify-center gap-1.5 border cursor-pointer transition-colors hover:opacity-85 whitespace-nowrap shrink-0"
+                className="w-[40px] lg:w-[168px] min-h-[40px] lg:px-3 flex items-center justify-center lg:justify-between lg:gap-1.5 border cursor-pointer transition-colors hover:opacity-85 whitespace-nowrap shrink-0"
                 style={{
                   backgroundColor: 'var(--bg-surface)',
                   borderColor: themeMenuOpen ? 'var(--accent)' : 'var(--border-hairline)',
@@ -532,8 +532,12 @@ function AtelierShell() {
                   borderRadius: 'var(--radius-control)',
                 }}
               >
-                <Palette className="w-4 h-4 shrink-0" style={{ color: 'var(--clp-text-accent)' }} aria-hidden="true" />
-                <span className="hidden lg:inline text-xs font-medium">{activeThemePack.name}</span>
+                <span className="flex items-center lg:gap-1.5 min-w-0">
+                  <Palette className="w-4 h-4 shrink-0" style={{ color: 'var(--clp-text-accent)' }} aria-hidden="true" />
+                  <span className="hidden lg:inline text-xs font-medium truncate">
+                    {activeThemePack.name}
+                  </span>
+                </span>
                 <ChevronDown
                   className={`hidden lg:inline w-3.5 h-3.5 shrink-0 transition-transform ${
                     themeMenuOpen ? 'rotate-180' : ''

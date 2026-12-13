@@ -94,6 +94,19 @@ export function CoverMediaBackdrop({
     }
   }, [isAudioPlaying, audioCover?.id]);
 
+  // Keep mute property synced without re-triggering play()
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.muted = isVideoMuted;
+    }
+  }, [isVideoMuted, showInPlaceVideo]);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.muted = isAudioMuted;
+    }
+  }, [isAudioMuted, playInPlaceAudio]);
+
   // Start / sync in-place HTML5 video playback
   useEffect(() => {
     const el = videoRef.current;
@@ -102,14 +115,35 @@ export function CoverMediaBackdrop({
     el.muted = isVideoMuted;
     const playPromise = el.play();
     if (playPromise && typeof playPromise.catch === 'function') {
-      playPromise.catch(() => {
+      playPromise.catch((err) => {
+        const errName = err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
+        if (errName === 'AbortError') return;
+        if (errName === 'NotSupportedError') {
+          if (videoAttemptIdx + 1 < videoUrls.length) {
+            setVideoAttemptIdx((i) => (i === videoAttemptIdx ? i + 1 : i));
+          } else {
+            onVideoPlayingChange?.(false);
+          }
+          return;
+        }
+        // Fallback to muted playback if browser autoplay policy requires muted first
         el.muted = true;
-        el.play().catch(() => {
+        el.play().catch((mutedErr) => {
+          const mutedErrName =
+            mutedErr && typeof mutedErr === 'object' && 'name' in mutedErr
+              ? String(mutedErr.name)
+              : '';
+          if (mutedErrName === 'AbortError') return;
+          if (mutedErrName === 'NotSupportedError' && videoAttemptIdx + 1 < videoUrls.length) {
+            setVideoAttemptIdx((i) => (i === videoAttemptIdx ? i + 1 : i));
+            return;
+          }
           onVideoPlayingChange?.(false);
         });
       });
     }
-  }, [activeVideoUrl, isVideoMuted, onVideoPlayingChange, showInPlaceVideo]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeVideoUrl, onVideoPlayingChange, showInPlaceVideo, videoAttemptIdx, videoUrls.length]);
 
   // Start / sync in-place HTML5 audio playback (zero floating container)
   useEffect(() => {
@@ -120,20 +154,22 @@ export function CoverMediaBackdrop({
     const playPromise = el.play();
     if (playPromise && typeof playPromise.catch === 'function') {
       playPromise.catch((err) => {
-        if (err && typeof err === 'object' && 'name' in err && err.name === 'NotSupportedError') {
+        const errName = err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
+        if (errName === 'AbortError') return;
+        if (errName === 'NotSupportedError') {
           if (audioAttemptIdx + 1 < audioUrls.length) {
-            setAudioAttemptIdx((i) => i + 1);
+            setAudioAttemptIdx((i) => (i === audioAttemptIdx ? i + 1 : i));
             return;
           }
         }
         onAudioPlayingChange?.(false);
       });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     activeAudioUrl,
     audioAttemptIdx,
     audioUrls.length,
-    isAudioMuted,
     onAudioPlayingChange,
     playInPlaceAudio,
   ]);
@@ -172,7 +208,7 @@ export function CoverMediaBackdrop({
           }}
           onError={() => {
             if (videoAttemptIdx + 1 < videoUrls.length) {
-              setVideoAttemptIdx((i) => i + 1);
+              setVideoAttemptIdx((i) => (i === videoAttemptIdx ? i + 1 : i));
             } else {
               onVideoPlayingChange?.(false);
               onProtectionNotice(
@@ -200,7 +236,7 @@ export function CoverMediaBackdrop({
           }}
           onError={() => {
             if (audioAttemptIdx + 1 < audioUrls.length) {
-              setAudioAttemptIdx((i) => i + 1);
+              setAudioAttemptIdx((i) => (i === audioAttemptIdx ? i + 1 : i));
             } else {
               onAudioPlayingChange?.(false);
               onProtectionNotice(

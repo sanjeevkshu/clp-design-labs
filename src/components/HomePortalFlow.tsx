@@ -185,11 +185,17 @@ export function HomePortalFlow({
     },
   ];
 
-  // Stop any streaming cover video or audio when navigating away to another slide so poster is restored
+  // Stop any streaming cover video or audio when navigating away to another slide so poster is restored,
+  // while preserving playback just started on the newly activated slide.
+  const activeSlideId = slides[activeSlide]?.id;
   useEffect(() => {
-    setVideoPlayingBySlide({});
-    setAudioPlayingBySlide({});
-  }, [activeSlide]);
+    setVideoPlayingBySlide((prev) =>
+      activeSlideId && prev[activeSlideId] ? { [activeSlideId]: true } : {}
+    );
+    setAudioPlayingBySlide((prev) =>
+      activeSlideId && prev[activeSlideId] ? { [activeSlideId]: true } : {}
+    );
+  }, [activeSlideId]);
 
   const scrollToSlide = useCallback(
     (index: number) => {
@@ -273,15 +279,17 @@ export function HomePortalFlow({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeSlide, footer, isFooterVisible, scrollToFooter, scrollToSlide, slides.length]);
 
-  const handleToggleSlideVideo = (slideId: string) => {
+  const handleToggleSlideVideo = (slideId: string, slideIdx: number) => {
+    setActiveSlide(slideIdx);
     setAudioPlayingBySlide({});
     setVideoPlayingBySlide((prev) => ({
       [slideId]: !prev[slideId],
     }));
   };
 
-  const handleToggleSlideAudio = (slide: HomeSlide) => {
+  const handleToggleSlideAudio = (slide: HomeSlide, slideIdx: number) => {
     if (!slide.audioCover) return;
+    setActiveSlide(slideIdx);
     setVideoPlayingBySlide({});
     setAudioPlayingBySlide((prev) => {
       const nextPlaying = !prev[slide.id];
@@ -468,7 +476,7 @@ export function HomePortalFlow({
                         label={slide.title}
                         isPlaying={isVideoPlaying}
                         isMuted={mediaMuted}
-                        onTogglePlay={() => handleToggleSlideVideo(slide.id)}
+                        onTogglePlay={() => handleToggleSlideVideo(slide.id, idx)}
                         onToggleMute={() => setMediaMuted((m) => !m)}
                       />
                     )}
@@ -478,7 +486,7 @@ export function HomePortalFlow({
                         label={slide.title}
                         isPlaying={isSlideAudioPlaying}
                         isMuted={mediaMuted}
-                        onTogglePlay={() => handleToggleSlideAudio(slide)}
+                        onTogglePlay={() => handleToggleSlideAudio(slide, idx)}
                         onToggleMute={() => setMediaMuted((m) => !m)}
                       />
                     )}

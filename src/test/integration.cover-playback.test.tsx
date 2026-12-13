@@ -1,8 +1,21 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import React, { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { CoverMediaBackdrop, CoverPlaybackControls } from '../components/CoverMediaStage';
-import type { MediaItem } from '../types/media';
+import { HomePortalFlow } from '../components/HomePortalFlow';
+import { ThemeProvider } from '../context/ThemeContext';
+import { AudioPlayerProvider } from '../context/AudioContext';
+import type { MediaItem, StudioSettings } from '../types/media';
+
+const STUDIO_SETTINGS: StudioSettings = {
+  studioName: 'CLP Design Labs',
+  artistName: 'CLP Design Labs',
+  watermarkLabel: '© CLP Design Labs',
+  defaultThemeId: 'ocean',
+  updatedBy: 'test',
+};
 
 const VIDEO_COVER: MediaItem = {
   id: 'drive_1VideoCoverId12345',
@@ -150,5 +163,58 @@ describe('Integration — Strict In-Place Cover Video & Audio Playback', () => {
     expect(container.querySelector('audio')).toBeNull();
 
     playSpy.mockRestore();
+  });
+
+  it('activates in-place playback immediately when clicking Play on Home Videos and Audio domain cards even before IntersectionObserver updates activeSlide', () => {
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const { container } = render(
+      <ThemeProvider>
+        <AudioPlayerProvider>
+          <HomePortalFlow
+            items={[]}
+            coverPosters={[VIDEO_COVER, AUDIO_COVER]}
+            collections={[]}
+            studioSettings={STUDIO_SETTINGS}
+            isSignedIn={false}
+            onEnterDomain={vi.fn()}
+            onEnterCategory={vi.fn()}
+            onEnterDetail={vi.fn()}
+            onEnterCollaborate={vi.fn()}
+            onProtectionNotice={vi.fn()}
+          />
+        </AudioPlayerProvider>
+      </ThemeProvider>
+    );
+
+    // activeSlide starts at 0 (Home opening); clicking Play on Videos (slide 3) must immediately mount <video>
+    fireEvent.click(screen.getByRole('button', { name: /play videos & live video/i }));
+    const videoEl = container.querySelector('video');
+    expect(videoEl).not.toBeNull();
+    expect(videoEl?.getAttribute('src')).toBe('/api/drive-media/1VideoCoverId12345?ext=mp4');
+
+    // Clicking Play on Audio (slide 4) stops Videos and immediately mounts <audio>
+    fireEvent.click(screen.getByRole('button', { name: /play audio audio/i }));
+    expect(container.querySelector('video')).toBeNull();
+    const audioEl = container.querySelector('audio');
+    expect(audioEl).not.toBeNull();
+    expect(audioEl?.getAttribute('src')).toBe('/api/drive-media/1AudioCoverId12345?ext=m4a');
+
+    playSpy.mockRestore();
+  });
+
+  it('ships Vercel serverless media streaming route and fixed-width desktop header theme selector', () => {
+    const root = process.cwd();
+    const vercelConfig = fs.readFileSync(path.join(root, 'vercel.json'), 'utf8');
+    const apiHandler = fs.readFileSync(
+      path.join(root, 'api', 'drive-media', '[fileId].ts'),
+      'utf8'
+    );
+    const appSource = fs.readFileSync(path.join(root, 'src', 'App.tsx'), 'utf8');
+
+    expect(vercelConfig).toContain('/((?!api/).*)');
+    expect(apiHandler).toContain('DRIVE_FILE_ID_PATTERN');
+    expect(apiHandler).toContain('isAllowedGoogleMediaHost');
+    expect(apiHandler).toContain('Accept-Ranges');
+    expect(appSource).toContain('w-[40px] lg:w-[168px]');
   });
 });

@@ -180,21 +180,42 @@ export function DomainAndCategoryView({
     }
   }, [domain, mode, categoryId]);
 
-  // Stop any streaming cover video or audio when changing slides so the poster is restored
-  useEffect(() => {
-    setVideoPlayingByKey({});
-    setAudioPlayingByKey({});
-  }, [activeSlide]);
+  // Stop any streaming cover video or audio when changing slides so the poster is restored,
+  // while preserving playback just started on the newly activated slide.
+  const activeDomainSlideKey =
+    mode === 'domain'
+      ? activeSlide === 0
+        ? `domain:${domain}`
+        : categories[activeSlide - 1]
+          ? `cat:${domain}:${categories[activeSlide - 1].id}`
+          : undefined
+      : undefined;
 
-  const toggleCoverVideo = (key: string) => {
+  useEffect(() => {
+    if (mode !== 'domain') return;
+    setVideoPlayingByKey((prev) =>
+      activeDomainSlideKey && prev[activeDomainSlideKey] ? { [activeDomainSlideKey]: true } : {}
+    );
+    setAudioPlayingByKey((prev) =>
+      activeDomainSlideKey && prev[activeDomainSlideKey] ? { [activeDomainSlideKey]: true } : {}
+    );
+  }, [activeDomainSlideKey, mode]);
+
+  const toggleCoverVideo = (key: string, slideIndex?: number) => {
+    if (typeof slideIndex === 'number') {
+      setActiveSlide(slideIndex);
+    }
     setAudioPlayingByKey({});
     setVideoPlayingByKey((prev) => ({
       [key]: !prev[key],
     }));
   };
 
-  const toggleCoverAudio = (key: string, audioItem?: MediaItem) => {
+  const toggleCoverAudio = (key: string, audioItem?: MediaItem, slideIndex?: number) => {
     if (!audioItem) return;
+    if (typeof slideIndex === 'number') {
+      setActiveSlide(slideIndex);
+    }
     setVideoPlayingByKey({});
     setAudioPlayingByKey((prev) => {
       const nextPlaying = !prev[key];
@@ -448,7 +469,7 @@ export function DomainAndCategoryView({
                       label={domainCfg.label}
                       isPlaying={isDomainVideoPlaying}
                       isMuted={mediaMuted}
-                      onTogglePlay={() => toggleCoverVideo(domainKey)}
+                      onTogglePlay={() => toggleCoverVideo(domainKey, 0)}
                       onToggleMute={() => setMediaMuted((m) => !m)}
                     />
                   )}
@@ -458,7 +479,7 @@ export function DomainAndCategoryView({
                       label={domainCfg.label}
                       isPlaying={isDomainAudioPlaying}
                       isMuted={mediaMuted}
-                      onTogglePlay={() => toggleCoverAudio(domainKey, domainCover.audioCover)}
+                      onTogglePlay={() => toggleCoverAudio(domainKey, domainCover.audioCover, 0)}
                       onToggleMute={() => setMediaMuted((m) => !m)}
                     />
                   )}
@@ -573,7 +594,7 @@ export function DomainAndCategoryView({
                           label={cat.title}
                           isPlaying={isCatVideoPlaying}
                           isMuted={mediaMuted}
-                          onTogglePlay={() => toggleCoverVideo(catKey)}
+                          onTogglePlay={() => toggleCoverVideo(catKey, slideNum)}
                           onToggleMute={() => setMediaMuted((m) => !m)}
                         />
                       )}
@@ -583,7 +604,7 @@ export function DomainAndCategoryView({
                           label={cat.title}
                           isPlaying={isCatAudioPlaying}
                           isMuted={mediaMuted}
-                          onTogglePlay={() => toggleCoverAudio(catKey, cat.audioCover)}
+                          onTogglePlay={() => toggleCoverAudio(catKey, cat.audioCover, slideNum)}
                           onToggleMute={() => setMediaMuted((m) => !m)}
                         />
                       )}
